@@ -178,8 +178,8 @@ This implementation plan breaks down the FPS game into incremental, testable ste
     - **Property 14: Timed Powerup Expiration** - timed effects expire correctly
     - _Requirements: 4.2, 4.3, 4.4_
 
-- [-] 12. Implement Audio System
-  - [-] 12.1 Create AudioSystem class
+- [x] 12. Implement Audio System
+  - [x] 12.1 Create AudioSystem class
     - Initialize Web Audio API context
     - Implement sound loading and caching
     - Add playSound and playMusic methods
@@ -187,7 +187,7 @@ This implementation plan breaks down the FPS game into incremental, testable ste
     - Add 3D positional audio support
     - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.5_
   
-  - [ ] 12.2 Integrate audio with game events
+  - [x] 12.2 Integrate audio with game events
     - Connect weapon fire events to sound effects
     - Connect enemy damage/death to sound effects
     - Connect powerup collection to sound effects
@@ -199,8 +199,8 @@ This implementation plan breaks down the FPS game into incremental, testable ste
     - **Property 16: Audio Volume Independence** - volume controls are independent
     - _Requirements: 5.2, 5.3, 5.4, 5.5_
 
-- [ ] 13. Implement Render System
-  - [ ] 13.1 Create RenderSystem with Three.js
+- [-] 13. Implement Render System
+  - [-] 13.1 Create RenderSystem with Three.js
     - Initialize THREE.WebGLRenderer
     - Create scene and camera
     - Implement render loop
