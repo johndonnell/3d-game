@@ -223,15 +223,15 @@ This implementation plan breaks down the FPS game into incremental, testable ste
     - **Property 26: Frustum Culling** - off-screen objects aren't rendered
     - _Requirements: 9.4_
 
-- [-] 14. Implement Level System
-  - [ ] 14.1 Create Level and LevelManager classes
+- [x] 14. Implement Level System
+  - [x] 14.1 Create Level and LevelManager classes
     - Implement Level interface with geometry, spawns, objectives
     - Create LevelManager with load/unload methods
     - Add level transition logic
     - Implement player state save/restore for transitions
     - _Requirements: 1.1, 1.2, 1.3, 1.4_
   
-  - [ ] 14.2 Create level loading and initialization
+  - [x] 14.2 Create level loading and initialization
     - Load level geometry into Three.js scene
     - Spawn enemies at designated spawn points
     - Spawn powerups at designated locations
@@ -244,7 +244,7 @@ This implementation plan breaks down the FPS game into incremental, testable ste
     - **Property 3: Objective Completion Triggers Transition** - objectives trigger level changes
     - _Requirements: 1.1, 1.2, 1.3, 1.4_
 
-- [ ] 15. Implement Player entity and game over logic
+- [-] 15. Implement Player entity and game over logic
   - [ ] 15.1 Create Player entity with all components
     - Assemble player entity with Health, Movement, Weapon, Collision components
     - Set initial player stats (health, weapons, ammo)

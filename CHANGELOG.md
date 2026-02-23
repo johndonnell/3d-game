@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2024-02-23
+
+### Added
+- Complete FPS game implementation
+- Game Engine with main game loop and system coordination
+- Player entity with all components integrated
+- Game over logic and state management
+- Sample level (Test Arena) with geometry and spawns
+- Main entry point with game initialization
+- All core systems integrated and functional
+
 ## [Unreleased]
 
 ### Added
