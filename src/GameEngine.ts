@@ -15,7 +15,7 @@ import { MovementComponent } from './components/MovementComponent';
 import { WeaponComponent } from './components/WeaponComponent';
 import { CollisionComponent } from './components/CollisionComponent';
 import { Weapon } from './weapons/Weapon';
-import { GameState, EntityType, AmmoType, FireMode } from './types';
+import { GameState, EntityType, AmmoType } from './types';
 
 export class GameEngine {
   private entityManager: EntityManager;
@@ -80,17 +80,24 @@ export class GameEngine {
     // Add weapon component with starting weapons
     const weaponComponent = new WeaponComponent();
     
-    // Create pistol
+    // Create pistol with fire modes
     const pistol = new Weapon(
+      'pistol',
       'Pistol',
+      AmmoType.PISTOL,
       10,
-      0.2,
-      AmmoType.BULLETS,
-      FireMode.SEMI_AUTO,
-      FireMode.SEMI_AUTO
+      5, // 5 shots per second
+      50, // projectile speed
+      {
+        type: 'single',
+        projectilesPerShot: 1,
+        spreadAngle: 0,
+        ammoPerShot: 1,
+      },
+      null // no secondary fire mode
     );
     weaponComponent.addWeapon(pistol);
-    weaponComponent.addAmmo(AmmoType.BULLETS, 50);
+    weaponComponent.addAmmo(AmmoType.PISTOL, 50);
     
     this.player.addComponent(weaponComponent);
     
