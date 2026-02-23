@@ -2,6 +2,7 @@
  * Entity class for the Entity-Component System
  */
 
+import * as THREE from 'three';
 import { EntityType } from '../types';
 import { Component } from './Component';
 
@@ -10,12 +11,16 @@ export class Entity {
   type: EntityType;
   components: Map<string, Component>;
   active: boolean;
+  position: THREE.Vector3;
+  rotation: THREE.Euler;
 
   constructor(id: string, type: EntityType) {
     this.id = id;
     this.type = type;
     this.components = new Map<string, Component>();
     this.active = true;
+    this.position = new THREE.Vector3(0, 0, 0);
+    this.rotation = new THREE.Euler(0, 0, 0);
   }
 
   addComponent(component: Component): void {
