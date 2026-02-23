@@ -28,6 +28,8 @@ export class GameEngine {
   private lastTime: number;
   private animationFrameId: number | null;
   private player: Entity | null;
+  private cameraYaw: number;
+  private cameraPitch: number;
 
   constructor() {
     this.entityManager = new EntityManager();
@@ -40,6 +42,8 @@ export class GameEngine {
     this.lastTime = 0;
     this.animationFrameId = null;
     this.player = null;
+    this.cameraYaw = 0;
+    this.cameraPitch = 0;
   }
 
   async initialize(canvas: HTMLCanvasElement): Promise<void> {
@@ -201,11 +205,10 @@ export class GameEngine {
     if (moveDirection.length() > 0) {
       moveDirection.normalize();
       
-      // Apply camera rotation to movement
-      const cameraRotation = this.renderSystem.camera.rotation.y;
+      // Apply camera yaw rotation to movement
       const rotatedDirection = new THREE.Vector3();
-      rotatedDirection.x = moveDirection.x * Math.cos(cameraRotation) - moveDirection.z * Math.sin(cameraRotation);
-      rotatedDirection.z = moveDirection.x * Math.sin(cameraRotation) + moveDirection.z * Math.cos(cameraRotation);
+      rotatedDirection.x = moveDirection.x * Math.cos(this.cameraYaw) - moveDirection.z * Math.sin(this.cameraYaw);
+      rotatedDirection.z = moveDirection.x * Math.sin(this.cameraYaw) + moveDirection.z * Math.cos(this.cameraYaw);
       
       movement.move(rotatedDirection);
     }
@@ -250,19 +253,18 @@ export class GameEngine {
     const mouseDelta = this.inputSystem.getMouseDelta();
     const sensitivity = 0.002;
     
-    // Debug: log mouse delta to see if we're getting input
-    if (mouseDelta.x !== 0 || mouseDelta.y !== 0) {
-      console.log('Mouse delta:', mouseDelta.x, mouseDelta.y);
-    }
+    // Update yaw (horizontal rotation) and pitch (vertical rotation)
+    this.cameraYaw -= mouseDelta.x * sensitivity;
+    this.cameraPitch -= mouseDelta.y * sensitivity;
     
-    this.renderSystem.camera.rotation.y -= mouseDelta.x * sensitivity;
-    this.renderSystem.camera.rotation.x -= mouseDelta.y * sensitivity;
+    // Clamp pitch to prevent over-rotation
+    this.cameraPitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, this.cameraPitch));
     
-    // Clamp vertical rotation
-    this.renderSystem.camera.rotation.x = Math.max(
-      -Math.PI / 2,
-      Math.min(Math.PI / 2, this.renderSystem.camera.rotation.x)
-    );
+    // Apply rotation using quaternion to avoid gimbal lock
+    const pitchQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.cameraPitch);
+    const yawQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.cameraYaw);
+    
+    this.renderSystem.camera.quaternion.copy(yawQuat).multiply(pitchQuat);
   }
 
   render(): void {
