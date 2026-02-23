@@ -164,8 +164,12 @@ export class GameEngine {
   private handlePlayerInput(deltaTime: number): void {
     if (!this.player) return;
 
-    const movement = this.player.getComponent<MovementComponent>('movement');
+    const movement = this.player.getComponent<MovementComponent>('MovementComponent');
     if (!movement) return;
+
+    // Reset velocity for this frame
+    movement.velocity.x = 0;
+    movement.velocity.z = 0;
 
     // Movement
     const moveDirection = new THREE.Vector3();
@@ -183,7 +187,15 @@ export class GameEngine {
       moveDirection.x += 1;
     }
 
-    // Normalize movement
+    // Running
+    const isRunning = this.inputSystem.isKeyPressed('ShiftLeft');
+    movement.run(isRunning);
+
+    // Crouching
+    const isCrouching = this.inputSystem.isKeyPressed('KeyC');
+    movement.crouch(isCrouching);
+
+    // Apply movement if there's input
     if (moveDirection.length() > 0) {
       moveDirection.normalize();
       
@@ -194,16 +206,6 @@ export class GameEngine {
       rotatedDirection.z = moveDirection.x * Math.sin(cameraRotation) + moveDirection.z * Math.cos(cameraRotation);
       
       movement.move(rotatedDirection);
-    }
-
-    // Running
-    if (this.inputSystem.isKeyPressed('ShiftLeft')) {
-      movement.run();
-    }
-
-    // Crouching
-    if (this.inputSystem.isKeyPressed('KeyC')) {
-      movement.crouch();
     }
 
     // Jumping

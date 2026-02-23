@@ -27,10 +27,10 @@ window.addEventListener('DOMContentLoaded', async () => {
   // Create player entity
   game.createPlayer();
   
-  console.log('Game initialized. Press any key to start...');
+  console.log('Game initialized. Click to start and lock pointer...');
   
-  // Start game on any key press
-  window.addEventListener('keydown', () => {
+  // Start game on canvas click
+  canvas.addEventListener('click', () => {
     if (game.getGameState() === 'MENU') {
       game.start();
       console.log('Game started!');
