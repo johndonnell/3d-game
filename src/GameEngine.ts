@@ -213,8 +213,28 @@ export class GameEngine {
       movement.jump();
     }
 
+    // Apply gravity
+    const groundLevel = 0; // Floor is at y=0
+    const playerHeight = movement.isCrouching ? movement.crouchingHeight : movement.standingHeight;
+    
+    if (this.player.position.y > groundLevel + playerHeight / 2) {
+      // Player is in the air, apply gravity
+      movement.velocity.y += this.physicsSystem.gravity.y * deltaTime;
+      movement.isGrounded = false;
+    } else {
+      // Player is on the ground
+      this.player.position.y = groundLevel + playerHeight / 2;
+      movement.velocity.y = 0;
+      movement.isGrounded = true;
+    }
+
     // Apply movement to player position
     this.player.position.add(movement.velocity.clone().multiplyScalar(deltaTime));
+    
+    // Clamp player to stay within level bounds
+    const levelBounds = 24; // Walls are at ±25
+    this.player.position.x = Math.max(-levelBounds, Math.min(levelBounds, this.player.position.x));
+    this.player.position.z = Math.max(-levelBounds, Math.min(levelBounds, this.player.position.z));
   }
 
   private updateCamera(): void {
