@@ -81,29 +81,34 @@ export class GameEngine {
     );
     this.player.addComponent(collision);
     
-    // Create pistol with fire modes
-    const pistol = new Weapon(
-      'pistol',
-      'Pistol',
-      AmmoType.PISTOL,
-      10,
-      5, // 5 shots per second
-      50, // projectile speed
+    // Create laser gun with fire modes
+    const laserGun = new Weapon(
+      'laser-gun',
+      'Laser Gun',
+      AmmoType.ENERGY,
+      25, // damage
+      3, // 3 shots per second
+      100, // projectile speed
       {
         type: 'single',
         projectilesPerShot: 1,
         spreadAngle: 0,
         ammoPerShot: 1,
       },
-      null // no secondary fire mode
+      {
+        type: 'charged',
+        projectilesPerShot: 1,
+        spreadAngle: 0,
+        ammoPerShot: 10,
+      }
     );
     
     // Create ammunition map
     const ammunition = new Map<AmmoType, number>();
-    ammunition.set(AmmoType.PISTOL, 50);
+    ammunition.set(AmmoType.ENERGY, 100);
     
     // Add weapon component with weapons and ammo
-    const weaponComponent = new WeaponComponent([pistol], ammunition);
+    const weaponComponent = new WeaponComponent([laserGun], ammunition);
     this.player.addComponent(weaponComponent);
     
     // Set player position
@@ -149,6 +154,9 @@ export class GameEngine {
     if (this.player) {
       this.handlePlayerInput(deltaTime);
     }
+
+    // Update projectiles
+    this.updateProjectiles(deltaTime);
 
     // Update entities
     this.entityManager.update(deltaTime);
@@ -222,6 +230,20 @@ export class GameEngine {
       movement.jump();
     }
 
+    // Weapon firing
+    const weaponComponent = this.player.getComponent<WeaponComponent>('WeaponComponent');
+    if (weaponComponent) {
+      // Primary fire (left mouse button)
+      if (this.inputSystem.isKeyPressed('Mouse0')) {
+        this.fireWeapon(weaponComponent, 'primary');
+      }
+      
+      // Secondary fire (right mouse button)
+      if (this.inputSystem.isKeyPressed('Mouse2')) {
+        this.fireWeapon(weaponComponent, 'secondary');
+      }
+    }
+
     // Apply gravity
     const groundLevel = 0; // Floor is at y=0
     const playerHeight = movement.isCrouching ? movement.crouchingHeight : movement.standingHeight;
@@ -269,6 +291,104 @@ export class GameEngine {
     const yawQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.cameraYaw);
     
     this.renderSystem.camera.quaternion.copy(yawQuat).multiply(pitchQuat);
+  }
+
+  private fireWeapon(weaponComponent: WeaponComponent, mode: 'primary' | 'secondary'): void {
+    if (!this.player) return;
+
+    // Get firing direction from camera
+    const direction = new THREE.Vector3(0, 0, -1);
+    direction.applyQuaternion(this.renderSystem.camera.quaternion);
+    
+    // Fire position is slightly in front of camera
+    const firePosition = this.renderSystem.camera.position.clone();
+    firePosition.add(direction.clone().multiplyScalar(0.5));
+
+    // Fire the weapon
+    const projectiles = mode === 'primary' 
+      ? weaponComponent.firePrimary(firePosition, direction, this.player.id)
+      : weaponComponent.fireSecondary(firePosition, direction, this.player.id);
+
+    if (projectiles) {
+      // Create visual projectiles
+      for (const projectile of projectiles) {
+        this.createProjectileVisual(projectile, mode);
+      }
+    }
+  }
+
+  private createProjectileVisual(projectile: any, mode: 'primary' | 'secondary'): void {
+    // Create projectile entity
+    const projectileEntity = this.entityManager.createEntity(EntityType.PROJECTILE);
+    projectileEntity.position.copy(projectile.position);
+
+    // Create visual mesh
+    let geometry: THREE.BufferGeometry;
+    let material: THREE.Material;
+    
+    if (mode === 'secondary') {
+      // Large energy ball for charged shot
+      geometry = new THREE.SphereGeometry(0.5, 16, 16);
+      material = new THREE.MeshBasicMaterial({ 
+        color: 0x00ffff,
+        emissive: 0x00ffff,
+        emissiveIntensity: 1
+      });
+    } else {
+      // Small laser beam for primary fire
+      geometry = new THREE.SphereGeometry(0.1, 8, 8);
+      material = new THREE.MeshBasicMaterial({ 
+        color: 0xff0000,
+        emissive: 0xff0000,
+        emissiveIntensity: 1
+      });
+    }
+    
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.copy(projectile.position);
+    this.renderSystem.addToScene(mesh);
+    
+    // Store projectile data
+    projectile.mesh = mesh;
+    projectile.entity = projectileEntity;
+    projectile.lifetime = 5; // 5 seconds
+    
+    // Add to active projectiles list
+    if (!this.activeProjectiles) {
+      this.activeProjectiles = [];
+    }
+    this.activeProjectiles.push(projectile);
+  }
+
+  private activeProjectiles: any[] = [];
+
+  private updateProjectiles(deltaTime: number): void {
+    if (!this.activeProjectiles) return;
+
+    for (let i = this.activeProjectiles.length - 1; i >= 0; i--) {
+      const projectile = this.activeProjectiles[i];
+      
+      // Update position
+      projectile.position.add(projectile.velocity.clone().multiplyScalar(deltaTime));
+      
+      if (projectile.mesh) {
+        projectile.mesh.position.copy(projectile.position);
+      }
+      
+      // Update lifetime
+      projectile.lifetime -= deltaTime;
+      
+      // Remove if expired
+      if (projectile.lifetime <= 0) {
+        if (projectile.mesh) {
+          this.renderSystem.removeFromScene(projectile.mesh);
+        }
+        if (projectile.entity) {
+          this.entityManager.destroyEntity(projectile.entity.id);
+        }
+        this.activeProjectiles.splice(i, 1);
+      }
+    }
   }
 
   render(): void {
