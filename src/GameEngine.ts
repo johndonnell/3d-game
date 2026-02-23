@@ -2,13 +2,20 @@
  * GameEngine - Main game engine coordinating all systems
  */
 
+import * as THREE from 'three';
 import { EntityManager } from './core/EntityManager';
 import { PhysicsSystem } from './systems/PhysicsSystem';
 import { InputSystem } from './systems/InputSystem';
 import { AudioSystem } from './systems/AudioSystem';
 import { RenderSystem } from './systems/RenderSystem';
 import { LevelManager } from './levels/LevelManager';
-import { GameState } from './types';
+import { Entity } from './core/Entity';
+import { HealthComponent } from './components/HealthComponent';
+import { MovementComponent } from './components/MovementComponent';
+import { WeaponComponent } from './components/WeaponComponent';
+import { CollisionComponent } from './components/CollisionComponent';
+import { Weapon } from './weapons/Weapon';
+import { GameState, EntityType, AmmoType, FireMode } from './types';
 
 export class GameEngine {
   private entityManager: EntityManager;
@@ -20,6 +27,7 @@ export class GameEngine {
   private gameState: GameState;
   private lastTime: number;
   private animationFrameId: number | null;
+  private player: Entity | null;
 
   constructor() {
     this.entityManager = new EntityManager();
@@ -31,12 +39,68 @@ export class GameEngine {
     this.gameState = GameState.MENU;
     this.lastTime = 0;
     this.animationFrameId = null;
+    this.player = null;
   }
 
   async initialize(canvas: HTMLCanvasElement): Promise<void> {
     this.renderSystem.initialize(canvas);
     this.inputSystem.initialize(canvas);
     this.audioSystem.initialize();
+  }
+
+  createPlayer(): void {
+    const level = this.levelManager.getCurrentLevel();
+    if (!level || level.spawnPoints.length === 0) {
+      console.error('No spawn point available for player');
+      return;
+    }
+
+    const spawnPoint = level.spawnPoints[0];
+    
+    // Create player entity
+    this.player = this.entityManager.createEntity(EntityType.PLAYER);
+    
+    // Add health component
+    const health = new HealthComponent(100, 100, 0, 100);
+    this.player.addComponent(health);
+    
+    // Add movement component
+    const movement = new MovementComponent(5, 7.5, 2.5);
+    this.player.addComponent(movement);
+    
+    // Add collision component
+    const collision = new CollisionComponent(
+      new THREE.Box3(
+        new THREE.Vector3(-0.5, 0, -0.5),
+        new THREE.Vector3(0.5, 1.8, 0.5)
+      )
+    );
+    this.player.addComponent(collision);
+    
+    // Add weapon component with starting weapons
+    const weaponComponent = new WeaponComponent();
+    
+    // Create pistol
+    const pistol = new Weapon(
+      'Pistol',
+      10,
+      0.2,
+      AmmoType.BULLETS,
+      FireMode.SEMI_AUTO,
+      FireMode.SEMI_AUTO
+    );
+    weaponComponent.addWeapon(pistol);
+    weaponComponent.addAmmo(AmmoType.BULLETS, 50);
+    
+    this.player.addComponent(weaponComponent);
+    
+    // Set player position
+    this.player.position.copy(spawnPoint.position);
+    this.player.rotation.copy(spawnPoint.rotation);
+    
+    // Position camera
+    this.renderSystem.camera.position.copy(spawnPoint.position);
+    this.renderSystem.camera.position.y += 1.6; // Eye height
   }
 
   start(): void {
@@ -69,14 +133,99 @@ export class GameEngine {
     // Update input
     this.inputSystem.update();
 
+    // Handle player input
+    if (this.player) {
+      this.handlePlayerInput(deltaTime);
+    }
+
     // Update entities
     this.entityManager.update(deltaTime);
 
     // Update physics
     this.physicsSystem.update(deltaTime);
 
+    // Update camera to follow player
+    if (this.player) {
+      this.updateCamera();
+    }
+
     // Check game over condition
     this.checkGameOver();
+  }
+
+  private handlePlayerInput(deltaTime: number): void {
+    if (!this.player) return;
+
+    const movement = this.player.getComponent<MovementComponent>('movement');
+    if (!movement) return;
+
+    // Movement
+    const moveDirection = new THREE.Vector3();
+    
+    if (this.inputSystem.isKeyPressed('KeyW')) {
+      moveDirection.z -= 1;
+    }
+    if (this.inputSystem.isKeyPressed('KeyS')) {
+      moveDirection.z += 1;
+    }
+    if (this.inputSystem.isKeyPressed('KeyA')) {
+      moveDirection.x -= 1;
+    }
+    if (this.inputSystem.isKeyPressed('KeyD')) {
+      moveDirection.x += 1;
+    }
+
+    // Normalize movement
+    if (moveDirection.length() > 0) {
+      moveDirection.normalize();
+      
+      // Apply camera rotation to movement
+      const cameraRotation = this.renderSystem.camera.rotation.y;
+      const rotatedDirection = new THREE.Vector3();
+      rotatedDirection.x = moveDirection.x * Math.cos(cameraRotation) - moveDirection.z * Math.sin(cameraRotation);
+      rotatedDirection.z = moveDirection.x * Math.sin(cameraRotation) + moveDirection.z * Math.cos(cameraRotation);
+      
+      movement.move(rotatedDirection);
+    }
+
+    // Running
+    if (this.inputSystem.isKeyPressed('ShiftLeft')) {
+      movement.run();
+    }
+
+    // Crouching
+    if (this.inputSystem.isKeyPressed('KeyC')) {
+      movement.crouch();
+    }
+
+    // Jumping
+    if (this.inputSystem.isKeyPressed('Space')) {
+      movement.jump();
+    }
+
+    // Apply movement to player position
+    this.player.position.add(movement.velocity.clone().multiplyScalar(deltaTime));
+  }
+
+  private updateCamera(): void {
+    if (!this.player) return;
+
+    // Update camera position to player position + eye height
+    this.renderSystem.camera.position.copy(this.player.position);
+    this.renderSystem.camera.position.y += 1.6;
+
+    // Update camera rotation based on mouse movement
+    const mouseDelta = this.inputSystem.getMouseDelta();
+    const sensitivity = 0.002;
+    
+    this.renderSystem.camera.rotation.y -= mouseDelta.x * sensitivity;
+    this.renderSystem.camera.rotation.x -= mouseDelta.y * sensitivity;
+    
+    // Clamp vertical rotation
+    this.renderSystem.camera.rotation.x = Math.max(
+      -Math.PI / 2,
+      Math.min(Math.PI / 2, this.renderSystem.camera.rotation.x)
+    );
   }
 
   render(): void {
@@ -84,8 +233,17 @@ export class GameEngine {
   }
 
   private checkGameOver(): void {
-    // Placeholder for game over logic
-    // Would check player health and trigger GAME_OVER state
+    if (!this.player) return;
+    
+    const health = this.player.getComponent<HealthComponent>('health');
+    if (health && health.health <= 0) {
+      this.gameState = GameState.GAME_OVER;
+      console.log('Game Over!');
+    }
+  }
+
+  getPlayer(): Entity | null {
+    return this.player;
   }
 
   getGameState(): GameState {

@@ -244,14 +244,14 @@ This implementation plan breaks down the FPS game into incremental, testable ste
     - **Property 3: Objective Completion Triggers Transition** - objectives trigger level changes
     - _Requirements: 1.1, 1.2, 1.3, 1.4_
 
-- [-] 15. Implement Player entity and game over logic
-  - [ ] 15.1 Create Player entity with all components
+- [x] 15. Implement Player entity and game over logic
+  - [x] 15.1 Create Player entity with all components
     - Assemble player entity with Health, Movement, Weapon, Collision components
     - Set initial player stats (health, weapons, ammo)
     - Position player at level spawn point
     - _Requirements: 7.1, 7.2_
   
-  - [ ] 15.2 Implement game over logic
+  - [x] 15.2 Implement game over logic
     - Monitor player health in game loop
     - Trigger GAME_OVER state when health reaches zero
     - Display game over UI
@@ -262,18 +262,18 @@ This implementation plan breaks down the FPS game into incremental, testable ste
     - **Property 24: Zero Health Triggers Game Over** - player death triggers game over state
     - _Requirements: 7.3_
 
-- [ ] 16. Checkpoint - Full system integration
+- [x] 16. Checkpoint - Full system integration
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 17. Implement Game Engine Core and main loop
-  - [ ] 17.1 Create GameEngine class
+- [x] 17. Implement Game Engine Core and main loop
+  - [x] 17.1 Create GameEngine class
     - Initialize all systems (Entity, Physics, Input, Audio, Render, Level)
     - Implement main game loop with fixed timestep
     - Add game state management (MENU, PLAYING, PAUSED, GAME_OVER)
     - Connect all systems in update loop
     - _Requirements: 1.1, 1.5, 9.1_
   
-  - [ ] 17.2 Wire all systems together
+  - [x] 17.2 Wire all systems together
     - Connect input to player movement and actions
     - Connect weapon firing to projectile creation and audio
     - Connect collisions to damage application
@@ -281,44 +281,44 @@ This implementation plan breaks down the FPS game into incremental, testable ste
     - Connect objectives to level transitions
     - _Requirements: All requirements_
 
-- [ ] 18. Create sample levels and content
-  - [ ] 18.1 Design and implement Level 1
+- [x] 18. Create sample levels and content
+  - [x] 18.1 Design and implement Level 1
     - Create simple level geometry (room or corridor)
     - Add 3-5 enemy spawn points
     - Add 2-3 powerup spawn points
     - Set objective (eliminate all enemies)
     - _Requirements: 1.1, 1.2_
   
-  - [ ] 18.2 Design and implement Level 2
+  - [x] 18.2 Design and implement Level 2
     - Create more complex level geometry
     - Add varied enemy types
     - Add more powerups
     - Set different objective type
     - _Requirements: 1.1, 1.2_
   
-  - [ ] 18.3 Create weapon definitions
+  - [x] 18.3 Create weapon definitions
     - Define pistol (low damage, fast fire rate)
     - Define rifle (medium damage, medium fire rate)
     - Define shotgun (high damage, slow fire rate, spread)
     - Add secondary fire modes where appropriate
     - _Requirements: 2.1, 2.5, 2.6_
 
-- [ ] 19. Implement UI and HUD
-  - [ ] 19.1 Create HUD overlay
+- [x] 19. Implement UI and HUD
+  - [x] 19.1 Create HUD overlay
     - Display player health bar
     - Display current weapon and ammo count
     - Display active powerup indicators
     - Display crosshair
     - _Requirements: 7.5, 4.5_
   
-  - [ ] 19.2 Create menu screens
+  - [x] 19.2 Create menu screens
     - Main menu (start, settings, quit)
     - Pause menu
     - Game over screen with restart option
     - Settings menu (graphics, audio, controls)
     - _Requirements: 5.5, 10.4_
 
-- [ ]* 20. Integration testing
+- [x]* 20. Integration testing
   - [ ]* 20.1 Write integration tests for complete gameplay flows
     - Test full level playthrough (spawn → combat → objective → transition)
     - Test player death and respawn
@@ -326,7 +326,7 @@ This implementation plan breaks down the FPS game into incremental, testable ste
     - Test powerup collection and effects
     - _Requirements: All requirements_
 
-- [ ] 21. Final checkpoint and polish
+- [x] 21. Final checkpoint and polish
   - Run full test suite (unit + property tests)
   - Verify all 28 correctness properties pass
   - Test game performance (target 60fps)

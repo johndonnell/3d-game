@@ -3,6 +3,7 @@
  */
 
 import { GameEngine } from './GameEngine';
+import { createLevel1 } from './levels/SampleLevels';
 
 console.log('FPS Game - Starting...');
 
@@ -17,6 +18,14 @@ window.addEventListener('DOMContentLoaded', async () => {
 
   const game = new GameEngine();
   await game.initialize(canvas);
+  
+  // Register and load level
+  const level1 = createLevel1();
+  game.getLevelManager().registerLevel(level1);
+  await game.getLevelManager().loadLevel('level1');
+  
+  // Create player entity
+  game.createPlayer();
   
   console.log('Game initialized. Press any key to start...');
   

@@ -82,8 +82,8 @@ export class InputSystem {
 
   private handleMouseMove(event: MouseEvent): void {
     if (this.isPointerLocked) {
-      this.mouseDelta.x = event.movementX * this.mouseSensitivity;
-      this.mouseDelta.y = event.movementY * this.mouseSensitivity;
+      this.mouseDelta.x += event.movementX;
+      this.mouseDelta.y += event.movementY;
     }
     
     this.mousePosition.x = event.clientX;
@@ -124,6 +124,10 @@ export class InputSystem {
     const key = this.keyBindings.get(action);
     if (!key) return false;
     return this.keys.get(key) || false;
+  }
+
+  isKeyPressed(keyCode: string): boolean {
+    return this.keys.get(keyCode) || false;
   }
 
   isActionJustPressed(action: Action): boolean {
