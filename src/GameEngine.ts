@@ -138,7 +138,7 @@ export class GameEngine {
   update(deltaTime: number): void {
     if (this.gameState !== GameState.PLAYING) return;
 
-    // Update input
+    // Update input (clears just-pressed keys)
     this.inputSystem.update();
 
     // Handle player input
@@ -155,6 +155,8 @@ export class GameEngine {
     // Update camera to follow player
     if (this.player) {
       this.updateCamera();
+      // Reset mouse delta after using it
+      this.inputSystem.resetMouseDelta();
     }
 
     // Check game over condition
@@ -247,6 +249,11 @@ export class GameEngine {
     // Update camera rotation based on mouse movement
     const mouseDelta = this.inputSystem.getMouseDelta();
     const sensitivity = 0.002;
+    
+    // Debug: log mouse delta to see if we're getting input
+    if (mouseDelta.x !== 0 || mouseDelta.y !== 0) {
+      console.log('Mouse delta:', mouseDelta.x, mouseDelta.y);
+    }
     
     this.renderSystem.camera.rotation.y -= mouseDelta.x * sensitivity;
     this.renderSystem.camera.rotation.x -= mouseDelta.y * sensitivity;

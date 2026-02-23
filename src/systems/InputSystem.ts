@@ -116,7 +116,11 @@ export class InputSystem {
     // Clear just pressed keys (they only last one frame)
     this.keysJustPressed.clear();
     
-    // Reset mouse delta
+    // Note: Mouse delta is NOT reset here - it accumulates during the frame
+    // and will be reset after being read by the game logic
+  }
+
+  resetMouseDelta(): void {
     this.mouseDelta.set(0, 0);
   }
 
