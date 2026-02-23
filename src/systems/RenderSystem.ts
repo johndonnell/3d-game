@@ -37,7 +37,7 @@ export class RenderSystem {
     // Enable shadows based on quality
     if (this.renderQuality !== RenderQuality.LOW) {
       this.renderer.shadowMap.enabled = true;
-      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      this.renderer.shadowMap.type = THREE.PCFShadowMap;
     }
     
     // Set up scene
