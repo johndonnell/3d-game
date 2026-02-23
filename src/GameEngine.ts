@@ -77,9 +77,6 @@ export class GameEngine {
     );
     this.player.addComponent(collision);
     
-    // Add weapon component with starting weapons
-    const weaponComponent = new WeaponComponent();
-    
     // Create pistol with fire modes
     const pistol = new Weapon(
       'pistol',
@@ -96,9 +93,13 @@ export class GameEngine {
       },
       null // no secondary fire mode
     );
-    weaponComponent.addWeapon(pistol);
-    weaponComponent.addAmmo(AmmoType.PISTOL, 50);
     
+    // Create ammunition map
+    const ammunition = new Map<AmmoType, number>();
+    ammunition.set(AmmoType.PISTOL, 50);
+    
+    // Add weapon component with weapons and ammo
+    const weaponComponent = new WeaponComponent([pistol], ammunition);
     this.player.addComponent(weaponComponent);
     
     // Set player position
