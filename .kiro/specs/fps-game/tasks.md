@@ -199,21 +199,21 @@ This implementation plan breaks down the FPS game into incremental, testable ste
     - **Property 16: Audio Volume Independence** - volume controls are independent
     - _Requirements: 5.2, 5.3, 5.4, 5.5_
 
-- [-] 13. Implement Render System
-  - [-] 13.1 Create RenderSystem with Three.js
+- [x] 13. Implement Render System
+  - [x] 13.1 Create RenderSystem with Three.js
     - Initialize THREE.WebGLRenderer
     - Create scene and camera
     - Implement render loop
     - Add resize handling
     - _Requirements: 1.5, 9.1, 9.3_
   
-  - [ ] 13.2 Implement camera controller for first-person view
+  - [x] 13.2 Implement camera controller for first-person view
     - Connect camera to player entity position
     - Implement mouse look (pitch and yaw)
     - Add camera rotation constraints (prevent over-rotation)
     - _Requirements: 10.2_
   
-  - [ ] 13.3 Add frustum culling and performance optimizations
+  - [x] 13.3 Add frustum culling and performance optimizations
     - Implement frustum culling to skip off-screen objects
     - Add render quality settings (low, medium, high)
     - Implement adaptive quality based on frame rate
@@ -223,7 +223,7 @@ This implementation plan breaks down the FPS game into incremental, testable ste
     - **Property 26: Frustum Culling** - off-screen objects aren't rendered
     - _Requirements: 9.4_
 
-- [ ] 14. Implement Level System
+- [-] 14. Implement Level System
   - [ ] 14.1 Create Level and LevelManager classes
     - Implement Level interface with geometry, spawns, objectives
     - Create LevelManager with load/unload methods

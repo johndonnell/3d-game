@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Level System with level loading and transitions
+- Level class with geometry, spawn points, and objectives
+- LevelManager for level lifecycle management
+- Player state save/restore for level transitions
+- Support for enemy and powerup spawn data
+- Level objective system (eliminate_all, reach_exit, etc.)
 - Render System with Three.js integration
 - RenderSystem class with WebGL renderer
 - Scene and camera management
