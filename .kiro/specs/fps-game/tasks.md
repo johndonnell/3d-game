@@ -14,7 +14,7 @@ This implementation plan breaks down the FPS game into incremental, testable ste
   - Initialize CHANGELOG.md and set initial version to 0.1.0
   - _Requirements: 11.1, 11.2, 11.3_
 
-- [-] 2. Implement Entity-Component System foundation
+- [x] 2. Implement Entity-Component System foundation
   - [x] 2.1 Create Entity and Component base classes
     - Implement Entity class with id, type, components map, and active flag
     - Implement Component base interface with type and update method
@@ -32,13 +32,13 @@ This implementation plan breaks down the FPS game into incremental, testable ste
     - **Property 11: Zero Health Triggers Removal** - entities removed when health reaches zero
     - _Requirements: 3.2, 3.4_
 
-- [ ] 3. Implement Physics System
-  - [ ] 3.1 Create CollisionComponent and bounding box system
+- [-] 3. Implement Physics System
+  - [x] 3.1 Create CollisionComponent and bounding box system
     - Implement CollisionComponent with THREE.Box3 bounding boxes
     - Add collision mask and trigger flag support
     - _Requirements: 8.1, 8.2, 8.3, 8.4_
   
-  - [ ] 3.2 Implement PhysicsSystem
+  - [x] 3.2 Implement PhysicsSystem
     - Collision detection using bounding box overlap tests
     - Raycast implementation for hit detection
     - Gravity application

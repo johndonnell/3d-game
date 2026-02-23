@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Physics System with collision detection and resolution
+- CollisionComponent with bounding box collision detection
+- Raycast system for hit detection
+- Collision mask support for filtering collisions
+- Trigger collision support (non-physical collisions)
+- Collision resolution to prevent entity overlap
+- Gravity system (placeholder for integration with MovementComponent)
+- Comprehensive unit tests for PhysicsSystem (10 tests)
 - Entity-Component System (ECS) foundation
 - Component base interface and BaseComponent abstract class
 - Entity class with component management and update loop
