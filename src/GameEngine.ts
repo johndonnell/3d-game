@@ -174,11 +174,17 @@ export class GameEngine {
     grip.position.set(-0.1, -0.1, 0);
     this.weaponModel.add(grip);
     
-    // Position weapon in front of camera (right side, lower)
-    this.weaponModel.position.set(0.3, -0.3, -0.5);
+    // Set render order to always render on top
+    this.weaponModel.traverse((child) => {
+      if (child instanceof THREE.Mesh) {
+        child.renderOrder = 999;
+        child.material.depthTest = false;
+        child.material.depthWrite = false;
+      }
+    });
     
-    // Add to camera so it moves with view
-    this.renderSystem.camera.add(this.weaponModel);
+    // Add to scene (we'll position it manually each frame)
+    this.renderSystem.addToScene(this.weaponModel);
   }
 
   start(): void {
@@ -352,6 +358,19 @@ export class GameEngine {
     const yawQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.cameraYaw);
     
     this.renderSystem.camera.quaternion.copy(yawQuat).multiply(pitchQuat);
+    
+    // Update weapon position to follow camera
+    if (this.weaponModel) {
+      // Position weapon relative to camera
+      const weaponOffset = new THREE.Vector3(0.3, -0.3, -0.5);
+      weaponOffset.applyQuaternion(this.renderSystem.camera.quaternion);
+      
+      this.weaponModel.position.copy(this.renderSystem.camera.position);
+      this.weaponModel.position.add(weaponOffset);
+      
+      // Match weapon rotation to camera
+      this.weaponModel.quaternion.copy(this.renderSystem.camera.quaternion);
+    }
   }
 
   private fireWeapon(weaponComponent: WeaponComponent, mode: 'primary' | 'secondary'): void {
