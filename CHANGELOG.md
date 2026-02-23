@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Powerup System with various effect types
+- PowerupComponent with effect application and removal
+- HealthPowerupEffect for instant healing
+- ArmorPowerupEffect for armor restoration
+- AmmoPowerupEffect for ammunition replenishment
+- DamageBoostEffect for temporary damage increase
+- SpeedBoostEffect for temporary speed increase
+- InvincibilityEffect for temporary invulnerability
+- Timed powerup support with duration tracking
+- Comprehensive unit tests for PowerupComponent (7 tests)
 - Enemy System with AI behaviors
 - EnemyComponent with health, damage, and AI state management
 - AI state machine (IDLE, PATROL, CHASE, ATTACK, RETREAT)
