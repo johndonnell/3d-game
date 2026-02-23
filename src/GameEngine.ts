@@ -329,18 +329,18 @@ export class GameEngine {
     if (mode === 'secondary') {
       // Large energy ball for charged shot
       geometry = new THREE.SphereGeometry(0.5, 16, 16);
-      material = new THREE.MeshBasicMaterial({ 
+      material = new THREE.MeshStandardMaterial({ 
         color: 0x00ffff,
         emissive: 0x00ffff,
-        emissiveIntensity: 1
+        emissiveIntensity: 2
       });
     } else {
       // Small laser beam for primary fire
       geometry = new THREE.SphereGeometry(0.1, 8, 8);
-      material = new THREE.MeshBasicMaterial({ 
+      material = new THREE.MeshStandardMaterial({ 
         color: 0xff0000,
         emissive: 0xff0000,
-        emissiveIntensity: 1
+        emissiveIntensity: 2
       });
     }
     
