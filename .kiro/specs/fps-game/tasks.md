@@ -32,7 +32,7 @@ This implementation plan breaks down the FPS game into incremental, testable ste
     - **Property 11: Zero Health Triggers Removal** - entities removed when health reaches zero
     - _Requirements: 3.2, 3.4_
 
-- [-] 3. Implement Physics System
+- [x] 3. Implement Physics System
   - [x] 3.1 Create CollisionComponent and bounding box system
     - Implement CollisionComponent with THREE.Box3 bounding boxes
     - Add collision mask and trigger flag support
@@ -51,8 +51,8 @@ This implementation plan breaks down the FPS game into incremental, testable ste
     - **Property 25: Collision Detection Completeness** - overlapping entities are detected
     - _Requirements: 6.5, 6.6, 8.1, 8.2, 8.3, 8.4_
 
-- [ ] 4. Implement Health System
-  - [ ] 4.1 Create HealthComponent
+- [-] 4. Implement Health System
+  - [x] 4.1 Create HealthComponent
     - Implement health, maxHealth, armor, maxArmor properties
     - Add takeDamage, heal, addArmor methods
     - Implement invincibility flag

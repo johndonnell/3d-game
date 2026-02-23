@@ -8,6 +8,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Health System with HealthComponent
+- Health and armor management with damage absorption
+- Invincibility flag support
+- Healing with max health cap
+- Armor addition with max armor cap
+- Death state detection (isDead method)
+- Health and armor percentage calculations
+- Comprehensive unit tests for HealthComponent (28 tests)
+- Property-based tests for HealthComponent (6 properties)
+  - Property 10: Damage Application
+  - Property 23: Health Bounds Invariant
+  - Armor absorption before health damage
+  - Invincibility prevents all damage
+  - Healing capped at maxHealth
+  - isDead consistency with health state
 - Physics System with collision detection and resolution
 - CollisionComponent with bounding box collision detection
 - Raycast system for hit detection
