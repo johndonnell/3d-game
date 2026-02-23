@@ -30,6 +30,7 @@ export class GameEngine {
   private player: Entity | null;
   private cameraYaw: number;
   private cameraPitch: number;
+  private weaponModel: THREE.Group | null;
 
   constructor() {
     this.entityManager = new EntityManager();
@@ -44,6 +45,7 @@ export class GameEngine {
     this.player = null;
     this.cameraYaw = 0;
     this.cameraPitch = 0;
+    this.weaponModel = null;
   }
 
   async initialize(canvas: HTMLCanvasElement): Promise<void> {
@@ -118,6 +120,65 @@ export class GameEngine {
     // Position camera
     this.renderSystem.camera.position.copy(spawnPoint.position);
     this.renderSystem.camera.position.y += 1.6; // Eye height
+    
+    // Create weapon model
+    this.createWeaponModel();
+  }
+
+  private createWeaponModel(): void {
+    // Create a simple laser gun model
+    this.weaponModel = new THREE.Group();
+    
+    // Gun body (main cylinder)
+    const bodyGeometry = new THREE.CylinderGeometry(0.03, 0.03, 0.3, 8);
+    const bodyMaterial = new THREE.MeshStandardMaterial({ 
+      color: 0x333333,
+      metalness: 0.8,
+      roughness: 0.2
+    });
+    const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
+    body.rotation.z = Math.PI / 2;
+    this.weaponModel.add(body);
+    
+    // Gun barrel (thinner cylinder)
+    const barrelGeometry = new THREE.CylinderGeometry(0.02, 0.02, 0.2, 8);
+    const barrelMaterial = new THREE.MeshStandardMaterial({ 
+      color: 0x666666,
+      metalness: 0.9,
+      roughness: 0.1
+    });
+    const barrel = new THREE.Mesh(barrelGeometry, barrelMaterial);
+    barrel.rotation.z = Math.PI / 2;
+    barrel.position.x = 0.25;
+    this.weaponModel.add(barrel);
+    
+    // Energy core (glowing sphere)
+    const coreGeometry = new THREE.SphereGeometry(0.04, 8, 8);
+    const coreMaterial = new THREE.MeshStandardMaterial({ 
+      color: 0x00ffff,
+      emissive: 0x00ffff,
+      emissiveIntensity: 1
+    });
+    const core = new THREE.Mesh(coreGeometry, coreMaterial);
+    core.position.x = -0.05;
+    this.weaponModel.add(core);
+    
+    // Grip (box)
+    const gripGeometry = new THREE.BoxGeometry(0.08, 0.15, 0.05);
+    const gripMaterial = new THREE.MeshStandardMaterial({ 
+      color: 0x222222,
+      metalness: 0.3,
+      roughness: 0.7
+    });
+    const grip = new THREE.Mesh(gripGeometry, gripMaterial);
+    grip.position.set(-0.1, -0.1, 0);
+    this.weaponModel.add(grip);
+    
+    // Position weapon in front of camera (right side, lower)
+    this.weaponModel.position.set(0.3, -0.3, -0.5);
+    
+    // Add to camera so it moves with view
+    this.renderSystem.camera.add(this.weaponModel);
   }
 
   start(): void {
@@ -300,9 +361,16 @@ export class GameEngine {
     const direction = new THREE.Vector3(0, 0, -1);
     direction.applyQuaternion(this.renderSystem.camera.quaternion);
     
-    // Fire position is slightly in front of camera
+    // Fire position is from weapon barrel tip
     const firePosition = this.renderSystem.camera.position.clone();
-    firePosition.add(direction.clone().multiplyScalar(0.5));
+    
+    // Offset to weapon position (right side, slightly down, forward)
+    const rightOffset = new THREE.Vector3(0.3, -0.2, -0.5);
+    rightOffset.applyQuaternion(this.renderSystem.camera.quaternion);
+    firePosition.add(rightOffset);
+    
+    // Add forward offset for barrel tip
+    firePosition.add(direction.clone().multiplyScalar(0.3));
 
     // Fire the weapon
     const projectiles = mode === 'primary' 
@@ -314,7 +382,28 @@ export class GameEngine {
       for (const projectile of projectiles) {
         this.createProjectileVisual(projectile, mode);
       }
+      
+      // Add muzzle flash effect
+      this.createMuzzleFlash(firePosition, mode);
     }
+  }
+
+  private createMuzzleFlash(position: THREE.Vector3, mode: 'primary' | 'secondary'): void {
+    // Create a brief flash at the muzzle
+    const flashGeometry = new THREE.SphereGeometry(mode === 'secondary' ? 0.15 : 0.08, 8, 8);
+    const flashMaterial = new THREE.MeshBasicMaterial({ 
+      color: mode === 'secondary' ? 0x00ffff : 0xff0000,
+      transparent: true,
+      opacity: 0.8
+    });
+    const flash = new THREE.Mesh(flashGeometry, flashMaterial);
+    flash.position.copy(position);
+    this.renderSystem.addToScene(flash);
+    
+    // Remove flash after a short time
+    setTimeout(() => {
+      this.renderSystem.removeFromScene(flash);
+    }, 50);
   }
 
   private createProjectileVisual(projectile: any, mode: 'primary' | 'secondary'): void {
