@@ -6,7 +6,7 @@ This implementation plan breaks down the FPS game into incremental, testable ste
 
 ## Tasks
 
-- [-] 1. Project setup and core infrastructure
+- [x] 1. Project setup and core infrastructure
   - Initialize TypeScript project with Three.js, fast-check, and Vitest
   - Configure build system (Vite or Webpack)
   - Set up project structure (src/, tests/, assets/)
@@ -14,13 +14,13 @@ This implementation plan breaks down the FPS game into incremental, testable ste
   - Initialize CHANGELOG.md and set initial version to 0.1.0
   - _Requirements: 11.1, 11.2, 11.3_
 
-- [ ] 2. Implement Entity-Component System foundation
-  - [ ] 2.1 Create Entity and Component base classes
+- [-] 2. Implement Entity-Component System foundation
+  - [x] 2.1 Create Entity and Component base classes
     - Implement Entity class with id, type, components map, and active flag
     - Implement Component base interface with type and update method
     - _Requirements: 3.1, 3.2_
   
-  - [ ] 2.2 Implement EntityManager
+  - [x] 2.2 Implement EntityManager
     - Create/destroy entity methods
     - Component add/remove/get methods
     - Entity queries by type and ID
