@@ -107,7 +107,7 @@ This implementation plan breaks down the FPS game into incremental, testable ste
     - **Property 20: Jump Applies Upward Velocity** - jump adds upward velocity when grounded
     - _Requirements: 6.1, 6.2, 6.3, 6.4, 6.7_
 
-- [-] 8. Implement Weapon System
+- [x] 8. Implement Weapon System
   - [x] 8.1 Create Weapon and WeaponComponent classes
     - Implement Weapon class with damage, fire rate, ammo type
     - Add primary and secondary FireMode support
@@ -115,7 +115,7 @@ This implementation plan breaks down the FPS game into incremental, testable ste
     - Add ammunition map for tracking ammo by type
     - _Requirements: 2.1, 2.2, 2.5, 2.6, 2.7_
   
-  - [-] 8.2 Implement weapon firing and projectile creation
+  - [x] 8.2 Implement weapon firing and projectile creation
     - Create Projectile entity with velocity and damage
     - Implement fire methods (primary/secondary)
     - Add ammunition consumption logic
@@ -135,15 +135,15 @@ This implementation plan breaks down the FPS game into incremental, testable ste
     - Test reload functionality
     - _Requirements: 2.2, 2.3, 2.4_
 
-- [ ] 9. Implement Enemy System
-  - [ ] 9.1 Create EnemyComponent and AI behaviors
+- [-] 9. Implement Enemy System
+  - [x] 9.1 Create EnemyComponent and AI behaviors
     - Implement EnemyComponent with enemy type, health, damage
     - Add detection range and attack range properties
     - Implement AIState enum and state machine
     - Create basic AI behaviors (idle, patrol, chase, attack)
     - _Requirements: 3.1, 3.2, 3.5_
   
-  - [ ] 9.2 Integrate enemy AI with game systems
+  - [-] 9.2 Integrate enemy AI with game systems
     - Connect AI to movement system for enemy locomotion
     - Connect AI to weapon system for enemy attacks
     - Implement player detection using distance checks

@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Enemy System with AI behaviors
+- EnemyComponent with health, damage, and AI state management
+- AI state machine (IDLE, PATROL, CHASE, ATTACK, RETREAT)
+- Enemy detection range and attack range
+- Attack cooldown system
+- Damage handling with state transitions
+- Support for multiple enemy types (GRUNT, SOLDIER, HEAVY, SNIPER, BOSS)
+- Health percentage tracking
+- Comprehensive unit tests for EnemyComponent (23 tests)
 - Weapon System with multiple weapon types
 - Weapon class with fire modes (primary/secondary)
 - Fire rate limiting and cooldown system
