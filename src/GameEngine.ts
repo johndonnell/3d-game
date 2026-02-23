@@ -205,10 +205,14 @@ export class GameEngine {
     if (moveDirection.length() > 0) {
       moveDirection.normalize();
       
-      // Apply camera yaw rotation to movement
+      // Apply camera yaw rotation to movement direction
+      // This makes W move forward in camera direction, A/D strafe left/right
       const rotatedDirection = new THREE.Vector3();
-      rotatedDirection.x = moveDirection.x * Math.cos(this.cameraYaw) - moveDirection.z * Math.sin(this.cameraYaw);
-      rotatedDirection.z = moveDirection.x * Math.sin(this.cameraYaw) + moveDirection.z * Math.cos(this.cameraYaw);
+      const cosYaw = Math.cos(this.cameraYaw);
+      const sinYaw = Math.sin(this.cameraYaw);
+      
+      rotatedDirection.x = moveDirection.x * cosYaw + moveDirection.z * sinYaw;
+      rotatedDirection.z = moveDirection.z * cosYaw - moveDirection.x * sinYaw;
       
       movement.move(rotatedDirection);
     }
