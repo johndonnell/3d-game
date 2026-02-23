@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Weapon System with multiple weapon types
+- Weapon class with fire modes (primary/secondary)
+- Fire rate limiting and cooldown system
+- Projectile creation with velocity and damage
+- Spread angle support for shotgun-style weapons
+- WeaponComponent for entity weapon management
+- Ammunition tracking by type
+- Weapon switching system
+- Ammunition consumption on firing
+- Support for burst fire and multiple projectiles per shot
+- Comprehensive unit tests for Weapon (15 tests)
+- Comprehensive unit tests for WeaponComponent (20 tests)
 - Input System for keyboard and mouse handling
 - InputSystem class with key and mouse event listeners
 - Configurable key bindings for all game actions

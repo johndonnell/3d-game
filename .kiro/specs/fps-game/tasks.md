@@ -85,7 +85,7 @@ This implementation plan breaks down the FPS game into incremental, testable ste
     - **Property 28: Key Binding Configuration** - binding updates work correctly
     - _Requirements: 10.1, 10.2, 10.4_
 
-- [-] 7. Implement Movement System
+- [x] 7. Implement Movement System
   - [x] 7.1 Create MovementComponent
     - Implement velocity, acceleration vectors
     - Add walk/run/crouch speed properties
@@ -107,15 +107,15 @@ This implementation plan breaks down the FPS game into incremental, testable ste
     - **Property 20: Jump Applies Upward Velocity** - jump adds upward velocity when grounded
     - _Requirements: 6.1, 6.2, 6.3, 6.4, 6.7_
 
-- [ ] 8. Implement Weapon System
-  - [ ] 8.1 Create Weapon and WeaponComponent classes
+- [-] 8. Implement Weapon System
+  - [x] 8.1 Create Weapon and WeaponComponent classes
     - Implement Weapon class with damage, fire rate, ammo type
     - Add primary and secondary FireMode support
     - Implement WeaponComponent with weapon array and active weapon tracking
     - Add ammunition map for tracking ammo by type
     - _Requirements: 2.1, 2.2, 2.5, 2.6, 2.7_
   
-  - [ ] 8.2 Implement weapon firing and projectile creation
+  - [-] 8.2 Implement weapon firing and projectile creation
     - Create Projectile entity with velocity and damage
     - Implement fire methods (primary/secondary)
     - Add ammunition consumption logic
