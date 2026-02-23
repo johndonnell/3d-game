@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Audio System for music and sound effects
+- AudioSystem class with Web Audio API integration
+- Sound loading and caching system
+- Music playback with looping
+- Sound effect playback
+- Volume controls (master, music, SFX) with independent adjustment
+- 3D positional audio support
+- Audio source management with gain nodes
+- Comprehensive unit tests for AudioSystem (8 tests)
 - Powerup System with various effect types
 - PowerupComponent with effect application and removal
 - HealthPowerupEffect for instant healing

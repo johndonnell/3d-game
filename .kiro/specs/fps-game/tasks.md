@@ -158,15 +158,15 @@ This implementation plan breaks down the FPS game into incremental, testable ste
 - [x] 10. Checkpoint - Game mechanics validation
   - Ensure all tests pass, ask the user if questions arise.
 
-- [-] 11. Implement Powerup System
-  - [-] 11.1 Create PowerupComponent and effects
+- [x] 11. Implement Powerup System
+  - [x] 11.1 Create PowerupComponent and effects
     - Implement PowerupComponent with type and effect
     - Create PowerupEffect classes for each type (health, armor, ammo, etc.)
     - Add duration tracking for timed powerups
     - Implement apply and remove methods
     - _Requirements: 4.1, 4.2, 4.4_
   
-  - [ ] 11.2 Integrate powerups with collision system
+  - [x] 11.2 Integrate powerups with collision system
     - Detect player-powerup collisions
     - Apply powerup effects on collision
     - Remove powerup entity after collection
@@ -178,8 +178,8 @@ This implementation plan breaks down the FPS game into incremental, testable ste
     - **Property 14: Timed Powerup Expiration** - timed effects expire correctly
     - _Requirements: 4.2, 4.3, 4.4_
 
-- [ ] 12. Implement Audio System
-  - [ ] 12.1 Create AudioSystem class
+- [-] 12. Implement Audio System
+  - [-] 12.1 Create AudioSystem class
     - Initialize Web Audio API context
     - Implement sound loading and caching
     - Add playSound and playMusic methods
