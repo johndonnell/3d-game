@@ -51,7 +51,7 @@ This implementation plan breaks down the FPS game into incremental, testable ste
     - **Property 25: Collision Detection Completeness** - overlapping entities are detected
     - _Requirements: 6.5, 6.6, 8.1, 8.2, 8.3, 8.4_
 
-- [-] 4. Implement Health System
+- [x] 4. Implement Health System
   - [x] 4.1 Create HealthComponent
     - Implement health, maxHealth, armor, maxArmor properties
     - Add takeDamage, heal, addArmor methods
@@ -69,11 +69,11 @@ This implementation plan breaks down the FPS game into incremental, testable ste
     - Test invincibility flag prevents damage
     - _Requirements: 7.1, 7.2, 7.4_
 
-- [ ] 5. Checkpoint - Core systems validation
+- [x] 5. Checkpoint - Core systems validation
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 6. Implement Input System
-  - [ ] 6.1 Create InputSystem class
+- [x] 6. Implement Input System
+  - [x] 6.1 Create InputSystem class
     - Keyboard and mouse event listeners
     - Key state tracking (pressed, just pressed, released)
     - Mouse delta calculation for camera rotation
@@ -85,15 +85,15 @@ This implementation plan breaks down the FPS game into incremental, testable ste
     - **Property 28: Key Binding Configuration** - binding updates work correctly
     - _Requirements: 10.1, 10.2, 10.4_
 
-- [ ] 7. Implement Movement System
-  - [ ] 7.1 Create MovementComponent
+- [-] 7. Implement Movement System
+  - [x] 7.1 Create MovementComponent
     - Implement velocity, acceleration vectors
     - Add walk/run/crouch speed properties
     - Implement isGrounded, isCrouching, isRunning flags
     - Add move, jump, crouch, run methods
     - _Requirements: 6.1, 6.2, 6.3, 6.4_
   
-  - [ ] 7.2 Integrate MovementComponent with PhysicsSystem
+  - [x] 7.2 Integrate MovementComponent with PhysicsSystem
     - Apply movement velocity to entity position
     - Check ground collision for isGrounded flag
     - Apply gravity when airborne

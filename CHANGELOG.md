@@ -8,6 +8,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Input System for keyboard and mouse handling
+- InputSystem class with key and mouse event listeners
+- Configurable key bindings for all game actions
+- Mouse delta tracking for camera rotation
+- Pointer lock support for FPS controls
+- Just-pressed key detection (single frame)
+- Comprehensive unit tests for InputSystem (17 tests)
+- Movement System with locomotion mechanics
+- MovementComponent with walk, run, crouch, and jump
+- Velocity and acceleration management
+- Height adjustment for crouching
+- Gravity application for airborne entities
+- Speed state management (walk/run/crouch)
+- Integration with PhysicsSystem for gravity
+- Comprehensive unit tests for MovementComponent (29 tests)
+- Property-based tests for MovementComponent (7 properties)
+  - Property 17: Movement Input Translation
+  - Property 18: Run Speed Multiplier (50%+ faster)
+  - Property 19: Crouch State Effects (height and speed reduction)
+  - Property 20: Jump Applies Upward Velocity
+  - Property 21: Gravity Application
+  - Diagonal movement normalization
+  - Running disabled while crouching
 - Health System with HealthComponent
 - Health and armor management with damage absorption
 - Invincibility flag support

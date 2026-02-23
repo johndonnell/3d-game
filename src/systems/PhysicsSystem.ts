@@ -133,11 +133,13 @@ export class PhysicsSystem {
   }
 
   applyGravity(entity: Entity, deltaTime: number): void {
-    const collision = entity.getComponent<CollisionComponent>('CollisionComponent');
-    if (!collision) return;
+    const movement = entity.getComponent<any>('MovementComponent');
+    if (!movement) return;
 
-    // Gravity is applied through velocity in MovementComponent
-    // This is a placeholder for now - will be integrated with MovementComponent later
+    // Apply gravity through MovementComponent
+    if (movement.applyGravity) {
+      movement.applyGravity(this.gravity, deltaTime);
+    }
   }
 
   resolveCollision(entityA: Entity, entityB: Entity): void {
