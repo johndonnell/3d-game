@@ -1,6 +1,6 @@
 {
   "name": "3d-game",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "A first-person shooter game built with Three.js",
   "type": "module",
   "main": "dist/index.js",
