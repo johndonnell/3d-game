@@ -27,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- HUD system with on-screen health and ammo display
+- Health bar with color-coded status (green/yellow/red based on health level)
+- Weapon name and ammo counter in bottom right corner
+- Real-time HUD updates during gameplay
+
 ### Changed
 - Refactored projectile management into dedicated ProjectileSystem
 - Extracted all projectile logic from GameEngine to ProjectileSystem
