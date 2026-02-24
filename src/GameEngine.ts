@@ -283,12 +283,54 @@ export class GameEngine {
     }
 
     // Apply movement to player position
-    this.player.position.add(movement.velocity.clone().multiplyScalar(deltaTime));
+    const newPosition = this.player.position.clone().add(movement.velocity.clone().multiplyScalar(deltaTime));
     
-    // Clamp player to stay within level bounds
-    const levelBounds = 24; // Walls are at ±25
-    this.player.position.x = Math.max(-levelBounds, Math.min(levelBounds, this.player.position.x));
-    this.player.position.z = Math.max(-levelBounds, Math.min(levelBounds, this.player.position.z));
+    // Simple wall collision - check if new position would be inside a wall
+    // For now, use a simple approach: check against level geometry bounds
+    // Walls are 0.5 units thick, player radius is ~0.5
+    const playerRadius = 0.6;
+    
+    // Check X movement
+    const testX = newPosition.clone();
+    testX.y = this.player.position.y;
+    if (!this.isPositionBlocked(testX, playerRadius)) {
+      this.player.position.x = newPosition.x;
+    }
+    
+    // Check Z movement
+    const testZ = this.player.position.clone();
+    testZ.z = newPosition.z;
+    if (!this.isPositionBlocked(testZ, playerRadius)) {
+      this.player.position.z = newPosition.z;
+    }
+    
+    // Apply Y movement (already handled by gravity)
+    this.player.position.y = newPosition.y;
+  }
+
+  private isPositionBlocked(position: THREE.Vector3, radius: number): boolean {
+    // Get all geometry from the level
+    const level = this.levelManager.getCurrentLevel();
+    if (!level) return false;
+
+    // Check against all wall meshes
+    for (const child of level.geometry.children) {
+      if (!(child instanceof THREE.Mesh)) continue;
+      if (!child.geometry || !(child.geometry instanceof THREE.BoxGeometry)) continue;
+      
+      // Get wall bounding box
+      const box = new THREE.Box3().setFromObject(child);
+      
+      // Expand box by player radius
+      box.expandByScalar(radius);
+      
+      // Check if position is inside expanded box
+      if (box.containsPoint(position)) {
+        return true;
+      }
+    }
+    
+    return false;
   }
 
   private updateCamera(): void {
