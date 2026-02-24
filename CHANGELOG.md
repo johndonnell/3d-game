@@ -32,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Health bar with color-coded status (green/yellow/red based on health level)
 - Weapon name and ammo counter in bottom right corner
 - Real-time HUD updates during gameplay
+- Complex level 1 'Facility Complex' with 13 rooms and 12 corridors
+- 30 enemies strategically placed throughout the facility
+- 4 powerup spawns in major rooms
 
 ### Changed
 - Refactored HUD system with proper separation of concerns
@@ -42,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Refactored projectile management into dedicated ProjectileSystem
 - Extracted all projectile logic from GameEngine to ProjectileSystem
 - Centralized player and enemy projectile handling
+- Redesigned level 1 from simple arena to complex facility layout
 
 ### Added
 - Level System with level loading and transitions
