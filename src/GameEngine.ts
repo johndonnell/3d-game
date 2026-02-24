@@ -417,7 +417,7 @@ export class GameEngine {
         }
 
         // Add muzzle flash effect
-        this.projectileSystem.createMuzzleFlash(firePosition, mode);
+        this.projectileSystem.createMuzzleFlash(firePosition, mode, weaponId);
       }
     }
 

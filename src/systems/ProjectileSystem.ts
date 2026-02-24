@@ -73,32 +73,34 @@ export class ProjectileSystem {
       let geometry: THREE.BufferGeometry;
       let material: THREE.Material;
 
+      // Laser gun - bright energy projectiles
+      if (weaponId === 'laser-gun') {
+        if (mode === 'secondary') {
+          // Charged shot - large cyan sphere
+          geometry = new THREE.SphereGeometry(0.5, 16, 16);
+          material = new THREE.MeshStandardMaterial({
+            color: 0x00ffff,
+            emissive: 0x00ffff,
+            emissiveIntensity: 3
+          });
+        } else {
+          // Primary laser - small bright red beam
+          geometry = new THREE.SphereGeometry(0.15, 8, 8);
+          material = new THREE.MeshStandardMaterial({
+            color: 0xff0000,
+            emissive: 0xff0000,
+            emissiveIntensity: 3
+          });
+        }
+      }
       // Machine gun explosive (secondary)
-      if (weaponId === 'machinegun' && mode === 'secondary') {
+      else if (weaponId === 'machinegun' && mode === 'secondary') {
         geometry = new THREE.SphereGeometry(0.4, 16, 16);
         material = new THREE.MeshStandardMaterial({
           color: 0xff6600,
           emissive: 0xff6600,
           emissiveIntensity: 2
         });
-      }
-      // Laser gun
-      else if (weaponId === 'laser-gun') {
-        if (mode === 'secondary') {
-          geometry = new THREE.SphereGeometry(0.5, 16, 16);
-          material = new THREE.MeshStandardMaterial({
-            color: 0x00ffff,
-            emissive: 0x00ffff,
-            emissiveIntensity: 2
-          });
-        } else {
-          geometry = new THREE.SphereGeometry(0.1, 8, 8);
-          material = new THREE.MeshStandardMaterial({
-            color: 0xff0000,
-            emissive: 0xff0000,
-            emissiveIntensity: 2
-          });
-        }
       }
       // Pistol and Machine Gun bullets
       else {
@@ -296,10 +298,26 @@ export class ProjectileSystem {
     this.enemyProjectiles.splice(index, 1);
   }
 
-  createMuzzleFlash(position: THREE.Vector3, mode: 'primary' | 'secondary'): void {
-    const flashGeometry = new THREE.SphereGeometry(mode === 'secondary' ? 0.15 : 0.08, 8, 8);
+  createMuzzleFlash(position: THREE.Vector3, mode: 'primary' | 'secondary', weaponId?: string): void {
+    let color: number;
+    let size: number;
+
+    // Weapon-specific muzzle flash colors
+    if (weaponId === 'laser-gun') {
+      color = mode === 'secondary' ? 0x00ffff : 0xff0000; // Cyan for charged, red for primary
+      size = mode === 'secondary' ? 0.2 : 0.1;
+    } else if (weaponId === 'machinegun') {
+      color = mode === 'secondary' ? 0xff6600 : 0xffaa00; // Orange for explosive, yellow for primary
+      size = mode === 'secondary' ? 0.15 : 0.08;
+    } else {
+      // Pistol default
+      color = 0xffaa00;
+      size = 0.08;
+    }
+
+    const flashGeometry = new THREE.SphereGeometry(size, 8, 8);
     const flashMaterial = new THREE.MeshBasicMaterial({
-      color: mode === 'secondary' ? 0x00ffff : 0xff0000,
+      color: color,
       transparent: true,
       opacity: 0.8
     });
