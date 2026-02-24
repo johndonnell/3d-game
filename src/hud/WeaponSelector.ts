@@ -23,8 +23,8 @@ export class WeaponSelector extends HUDElement {
   private setupContainer(): void {
     this.container.style.cssText = `
       position: absolute;
-      bottom: ${HUDStyles.positions.bottomRight.bottom};
-      right: 280px;
+      top: 30px;
+      right: 30px;
       display: flex;
       gap: ${HUDStyles.spacing.small};
       animation: ${HUDStyles.animations.slideIn};
