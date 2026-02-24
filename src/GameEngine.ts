@@ -265,12 +265,15 @@ export class GameEngine {
       // Weapon switching
       if (this.inputSystem.isKeyPressed('Digit1')) {
         weaponComponent.switchWeapon(0);
+        this.updateWeaponModel(weaponComponent);
       }
       if (this.inputSystem.isKeyPressed('Digit2')) {
         weaponComponent.switchWeapon(1);
+        this.updateWeaponModel(weaponComponent);
       }
       if (this.inputSystem.isKeyPressed('Digit3')) {
         weaponComponent.switchWeapon(2);
+        this.updateWeaponModel(weaponComponent);
       }
       
       // Primary fire (left mouse button)
@@ -380,6 +383,15 @@ export class GameEngine {
         this.renderSystem.camera.position,
         this.renderSystem.camera.quaternion
       );
+    }
+  }
+
+  private updateWeaponModel(weaponComponent: WeaponComponent): void {
+    if (!this.weaponModel) return;
+
+    const activeWeapon = weaponComponent.getActiveWeapon();
+    if (activeWeapon) {
+      this.weaponModel.switchWeapon(activeWeapon.id, this.renderSystem.scene);
     }
   }
 
