@@ -482,6 +482,16 @@ export class GameEngine {
           if (ai.enemyType === 'GRUNT') {
             (ai.entity as any).mesh.position.y = 0;
             
+            // Make grunt face the player
+            const directionToPlayer = new THREE.Vector3();
+            directionToPlayer.subVectors(this.player.position, ai.entity.position);
+            directionToPlayer.y = 0; // Keep rotation on horizontal plane
+            
+            if (directionToPlayer.length() > 0) {
+              const angle = Math.atan2(directionToPlayer.x, directionToPlayer.z);
+              (ai.entity as any).mesh.rotation.y = angle;
+            }
+            
             // Animate grunt legs for walking
             const mesh = (ai.entity as any).mesh;
             if (mesh.animationTime !== undefined) {
