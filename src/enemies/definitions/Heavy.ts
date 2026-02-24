@@ -5,7 +5,7 @@
 import { EnemyConfig } from '../EnemyConfig';
 
 export const HEAVY_CONFIG: EnemyConfig = {
-  health: 100,
+  health: 10,
   damage: 20,
   moveSpeed: 1,
   attackRange: 25,

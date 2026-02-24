@@ -5,7 +5,7 @@
 import { EnemyConfig } from '../EnemyConfig';
 
 export const SOLDIER_CONFIG: EnemyConfig = {
-  health: 75,
+  health: 10,
   damage: 15,
   moveSpeed: 3,
   attackRange: 20,

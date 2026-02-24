@@ -5,7 +5,7 @@
 import { EnemyConfig } from '../EnemyConfig';
 
 export const GRUNT_CONFIG: EnemyConfig = {
-  health: 50,
+  health: 10,
   damage: 10,
   moveSpeed: 2,
   attackRange: 15,
