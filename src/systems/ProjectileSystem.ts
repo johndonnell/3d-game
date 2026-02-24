@@ -106,9 +106,9 @@ export class ProjectileSystem {
       else {
         geometry = new THREE.CylinderGeometry(0.05, 0.05, 0.2, 8);
         material = new THREE.MeshStandardMaterial({
-          color: 0xffaa00,
-          metalness: 0.8,
-          roughness: 0.2
+          color: 0x000000,
+          metalness: 0.9,
+          roughness: 0.1
         });
       }
 
@@ -307,11 +307,11 @@ export class ProjectileSystem {
       color = mode === 'secondary' ? 0x00ffff : 0xff0000; // Cyan for charged, red for primary
       size = mode === 'secondary' ? 0.2 : 0.1;
     } else if (weaponId === 'machinegun') {
-      color = mode === 'secondary' ? 0xff6600 : 0xffaa00; // Orange for explosive, yellow for primary
+      color = mode === 'secondary' ? 0xff6600 : 0xffffff; // Orange for explosive, white for primary
       size = mode === 'secondary' ? 0.15 : 0.08;
     } else {
-      // Pistol default
-      color = 0xffaa00;
+      // Pistol default - white muzzle flash
+      color = 0xffffff;
       size = 0.08;
     }
 
