@@ -41,6 +41,7 @@ export class HUDDataExtractor {
     return {
       name: currentWeapon.name,
       ammo,
+      weaponId: currentWeapon.id,
     };
   }
 

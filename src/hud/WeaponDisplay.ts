@@ -8,6 +8,7 @@ import { HUDStyles } from './HUDStyles';
 export interface WeaponData {
   name: string;
   ammo: number;
+  weaponId?: string;
 }
 
 export class WeaponDisplay extends HUDElement {
@@ -117,6 +118,23 @@ export class WeaponDisplay extends HUDElement {
   update(data: WeaponData): void {
     this.updateWeaponName(data.name);
     this.updateAmmo(data.ammo);
+    this.updateAmmoIcon(data.weaponId || 'laser-gun');
+  }
+
+  private updateAmmoIcon(weaponId: string): void {
+    // Use bullet icon for pistol and machine gun, lightning for laser gun
+    if (weaponId === 'pistol' || weaponId === 'machinegun') {
+      // Bullet icon using Unicode or custom styling
+      this.ammoIcon.innerHTML = '●';
+      this.ammoIcon.style.fontSize = HUDStyles.fonts.sizes.large;
+      this.ammoIcon.style.transform = 'rotate(90deg)';
+      this.ammoIcon.style.display = 'inline-block';
+    } else {
+      // Lightning bolt for laser gun
+      this.ammoIcon.innerHTML = '⚡';
+      this.ammoIcon.style.fontSize = HUDStyles.fonts.sizes.xlarge;
+      this.ammoIcon.style.transform = 'none';
+    }
   }
 
   private updateWeaponName(name: string): void {
