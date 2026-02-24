@@ -16,6 +16,7 @@ import { WeaponComponent } from './components/WeaponComponent';
 import { CollisionComponent } from './components/CollisionComponent';
 import { Weapon } from './weapons/Weapon';
 import { WeaponModel } from './weapons/WeaponModel';
+import { EnemyAI, ENEMY_CONFIGS, EnemyProjectile } from './enemies/EnemyAI';
 import { GameState, EntityType, AmmoType } from './types';
 
 export class GameEngine {
@@ -32,6 +33,9 @@ export class GameEngine {
   private cameraYaw: number;
   private cameraPitch: number;
   private weaponModel: WeaponModel | null;
+  private activeProjectiles: any[];
+  private enemyAIs: EnemyAI[];
+  private enemyProjectiles: EnemyProjectile[];
 
   constructor() {
     this.entityManager = new EntityManager();
@@ -47,6 +51,9 @@ export class GameEngine {
     this.cameraYaw = 0;
     this.cameraPitch = 0;
     this.weaponModel = null;
+    this.activeProjectiles = [];
+    this.enemyAIs = [];
+    this.enemyProjectiles = [];
   }
 
   async initialize(canvas: HTMLCanvasElement): Promise<void> {
@@ -136,18 +143,25 @@ export class GameEngine {
 
     // Spawn enemies from level data
     for (const enemyData of level.enemies) {
-      this.createEnemy(enemyData.position);
+      this.createEnemy(enemyData.position, enemyData.type);
     }
   }
 
-  private createEnemy(position: THREE.Vector3): Entity {
+  private createEnemy(position: THREE.Vector3, type: string): Entity {
     // Create enemy entity
     const enemy = this.entityManager.createEntity(EntityType.ENEMY);
     enemy.position.copy(position);
     
+    // Get config based on type
+    const config = type === 'SOLDIER' ? ENEMY_CONFIGS.SOLDIER : ENEMY_CONFIGS.GRUNT;
+    
     // Add health component
-    const health = new HealthComponent(50, 50, 0, 0);
+    const health = new HealthComponent(config.health, config.health, 0, 0);
     enemy.addComponent(health);
+    
+    // Create AI
+    const ai = new EnemyAI(enemy, config);
+    this.enemyAIs.push(ai);
     
     // Create visual representation
     const enemyGeometry = new THREE.BoxGeometry(1, 2, 1);
@@ -202,8 +216,12 @@ export class GameEngine {
       this.handlePlayerInput(deltaTime);
     }
 
+    // Update enemy AI
+    this.updateEnemies(deltaTime);
+
     // Update projectiles
     this.updateProjectiles(deltaTime);
+    this.updateEnemyProjectiles(deltaTime);
 
     // Update entities
     this.entityManager.update(deltaTime);
@@ -447,8 +465,6 @@ export class GameEngine {
     this.activeProjectiles.push(projectile);
   }
 
-  private activeProjectiles: any[] = [];
-
   private updateProjectiles(deltaTime: number): void {
     if (!this.activeProjectiles) return;
 
@@ -527,9 +543,101 @@ export class GameEngine {
       this.renderSystem.removeFromScene((enemy as any).mesh);
     }
     
+    // Remove AI
+    const aiIndex = this.enemyAIs.findIndex(ai => ai.entity.id === enemy.id);
+    if (aiIndex !== -1) {
+      this.enemyAIs.splice(aiIndex, 1);
+    }
+    
     // Deactivate entity
     enemy.active = false;
     this.entityManager.destroyEntity(enemy.id);
+  }
+
+  private updateEnemies(deltaTime: number): void {
+    if (!this.player) return;
+
+    for (let i = this.enemyAIs.length - 1; i >= 0; i--) {
+      const ai = this.enemyAIs[i];
+      
+      // Update AI and get projectile if enemy attacks
+      const projectile = ai.update(deltaTime, this.player.position);
+      
+      if (projectile) {
+        this.createEnemyProjectileVisual(projectile);
+        this.enemyProjectiles.push(projectile);
+      }
+      
+      // Update enemy mesh position
+      if ((ai.entity as any).mesh) {
+        (ai.entity as any).mesh.position.copy(ai.entity.position);
+        (ai.entity as any).mesh.position.y += 1;
+      }
+      
+      // Remove dead enemies
+      if (!ai.isAlive()) {
+        this.destroyEnemy(ai.entity);
+      }
+    }
+  }
+
+  private createEnemyProjectileVisual(projectile: EnemyProjectile): void {
+    const geometry = new THREE.SphereGeometry(0.15, 8, 8);
+    const material = new THREE.MeshStandardMaterial({
+      color: projectile.color,
+      emissive: projectile.color,
+      emissiveIntensity: 2
+    });
+    
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.copy(projectile.position);
+    mesh.renderOrder = 1;
+    
+    this.renderSystem.addToScene(mesh);
+    projectile.mesh = mesh;
+  }
+
+  private updateEnemyProjectiles(deltaTime: number): void {
+    if (!this.player) return;
+
+    for (let i = this.enemyProjectiles.length - 1; i >= 0; i--) {
+      const projectile = this.enemyProjectiles[i];
+      
+      // Update position
+      projectile.position.add(projectile.velocity.clone().multiplyScalar(deltaTime));
+      
+      if (projectile.mesh) {
+        projectile.mesh.position.copy(projectile.position);
+      }
+      
+      // Check collision with player
+      const distanceToPlayer = projectile.position.distanceTo(this.player.position);
+      if (distanceToPlayer < 1.0) {
+        // Hit player
+        const playerHealth = this.player.getComponent<HealthComponent>('HealthComponent');
+        if (playerHealth) {
+          playerHealth.takeDamage(projectile.damage);
+        }
+        
+        // Remove projectile
+        if (projectile.mesh) {
+          this.renderSystem.removeFromScene(projectile.mesh);
+        }
+        this.enemyProjectiles.splice(i, 1);
+        continue;
+      }
+      
+      // Update lifetime
+      projectile.lifetime -= deltaTime;
+      
+      // Remove if expired
+      if (projectile.lifetime <= 0) {
+        if (projectile.mesh) {
+          this.renderSystem.removeFromScene(projectile.mesh);
+        }
+        this.enemyProjectiles.splice(i, 1);
+      }
+    }
   }
 
   render(): void {
