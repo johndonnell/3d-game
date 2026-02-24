@@ -16,17 +16,10 @@ export function createLevel1(): Level {
   const floorMaterial = new THREE.MeshStandardMaterial({ color: 0x606060 });
   const wallMaterial = new THREE.MeshStandardMaterial({ color: 0x303030 });
 
-  // Helper to create wall segment
-  const createWall = (x: number, y: number, z: number, width: number, height: number, depth: number) => {
-    const wall = new THREE.Mesh(
-      new THREE.BoxGeometry(width, height, depth),
-      wallMaterial
-    );
-    wall.position.set(x, y, z);
-    level.addGeometry(wall);
-  };
+  const wallHeight = 5;
+  const wallThickness = 0.5;
 
-  // Helper to create floor segment
+  // Helper to create a complete floor
   const createFloor = (x: number, z: number, width: number, depth: number) => {
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(width, depth),
@@ -38,180 +31,184 @@ export function createLevel1(): Level {
     level.addGeometry(floor);
   };
 
-  const wallHeight = 5;
-  const wallThickness = 0.5;
-  const doorWidth = 4;
+  // Helper to create a wall
+  const createWall = (x: number, z: number, width: number, depth: number) => {
+    const wall = new THREE.Mesh(
+      new THREE.BoxGeometry(width, wallHeight, depth),
+      wallMaterial
+    );
+    wall.position.set(x, wallHeight / 2, z);
+    level.addGeometry(wall);
+  };
 
-  // Create a simple connected layout
-  // All coordinates are carefully calculated to ensure proper connections
+  // Create a simple 3x3 grid layout with central hub and 8 surrounding areas
+  // Each cell is 20x20, corridors are 4 units wide
+  
+  const roomSize = 20;
+  const corridorWidth = 4;
+  const halfRoom = roomSize / 2;
+  const halfCorridor = corridorWidth / 2;
 
-  // CENTRAL HUB (0, 0) - 20x20
-  createFloor(0, 0, 20, 20);
+  // ===== CENTRAL HUB (0, 0) =====
+  createFloor(0, 0, roomSize, roomSize);
+  
   // North wall with doorway
-  createWall(-8, wallHeight/2, -10, 8, wallHeight, wallThickness);
-  createWall(8, wallHeight/2, -10, 8, wallHeight, wallThickness);
+  createWall(-halfRoom + 4, -halfRoom, 8, wallThickness);
+  createWall(halfRoom - 4, -halfRoom, 8, wallThickness);
+  
   // South wall with doorway
-  createWall(-8, wallHeight/2, 10, 8, wallHeight, wallThickness);
-  createWall(8, wallHeight/2, 10, 8, wallHeight, wallThickness);
+  createWall(-halfRoom + 4, halfRoom, 8, wallThickness);
+  createWall(halfRoom - 4, halfRoom, 8, wallThickness);
+  
   // East wall with doorway
-  createWall(10, wallHeight/2, -8, wallThickness, wallHeight, 8);
-  createWall(10, wallHeight/2, 8, wallThickness, wallHeight, 8);
+  createWall(halfRoom, -halfRoom + 4, wallThickness, 8);
+  createWall(halfRoom, halfRoom - 4, wallThickness, 8);
+  
   // West wall with doorway
-  createWall(-10, wallHeight/2, -8, wallThickness, wallHeight, 8);
-  createWall(-10, wallHeight/2, 8, wallThickness, wallHeight, 8);
+  createWall(-halfRoom, -halfRoom + 4, wallThickness, 8);
+  createWall(-halfRoom, halfRoom - 4, wallThickness, 8);
 
-  // NORTH CORRIDOR (0, -20) - 4x10
-  createFloor(0, -15, 4, 10);
-  createWall(-2, wallHeight/2, -15, wallThickness, wallHeight, 10);
-  createWall(2, wallHeight/2, -15, wallThickness, wallHeight, 10);
+  // ===== NORTH CORRIDOR (0, -20) =====
+  createFloor(0, -roomSize, corridorWidth, roomSize);
+  createWall(-halfCorridor, -roomSize, wallThickness, roomSize);
+  createWall(halfCorridor, -roomSize, wallThickness, roomSize);
 
-  // NORTH ROOM (0, -30) - 16x16
-  createFloor(0, -30, 16, 16);
+  // ===== NORTH ROOM (0, -40) =====
+  createFloor(0, -roomSize * 2, roomSize, roomSize);
+  
   // North wall
-  createWall(0, wallHeight/2, -38, 16, wallHeight, wallThickness);
-  // South wall with doorway
-  createWall(-6, wallHeight/2, -22, 4, wallHeight, wallThickness);
-  createWall(6, wallHeight/2, -22, 4, wallHeight, wallThickness);
+  createWall(0, -roomSize * 2 - halfRoom, roomSize, wallThickness);
+  
+  // South wall with doorway (connects to corridor)
+  createWall(-halfRoom + 4, -roomSize * 2 + halfRoom, 8, wallThickness);
+  createWall(halfRoom - 4, -roomSize * 2 + halfRoom, 8, wallThickness);
+  
   // East wall with doorway
-  createWall(8, wallHeight/2, -34, wallThickness, wallHeight, 8);
-  createWall(8, wallHeight/2, -26, wallThickness, wallHeight, 4);
+  createWall(halfRoom, -roomSize * 2 - halfRoom + 4, wallThickness, 8);
+  createWall(halfRoom, -roomSize * 2 + halfRoom - 4, wallThickness, 8);
+  
   // West wall with doorway
-  createWall(-8, wallHeight/2, -34, wallThickness, wallHeight, 8);
-  createWall(-8, wallHeight/2, -26, wallThickness, wallHeight, 4);
+  createWall(-halfRoom, -roomSize * 2 - halfRoom + 4, wallThickness, 8);
+  createWall(-halfRoom, -roomSize * 2 + halfRoom - 4, wallThickness, 8);
 
-  // NORTHWEST CORRIDOR (-18, -30) - 12x4
-  createFloor(-14, -30, 12, 4);
-  createWall(-14, wallHeight/2, -32, 12, wallHeight, wallThickness);
-  createWall(-14, wallHeight/2, -28, 12, wallHeight, wallThickness);
+  // ===== NORTHEAST CORRIDOR (20, -40) =====
+  createFloor(roomSize, -roomSize * 2, roomSize, corridorWidth);
+  createWall(roomSize, -roomSize * 2 - halfCorridor, roomSize, wallThickness);
+  createWall(roomSize, -roomSize * 2 + halfCorridor, roomSize, wallThickness);
 
-  // NORTHWEST ROOM (-28, -30) - 12x12
-  createFloor(-28, -30, 12, 12);
-  createWall(-28, wallHeight/2, -36, 12, wallHeight, wallThickness);
-  createWall(-28, wallHeight/2, -24, 12, wallHeight, wallThickness);
-  createWall(-34, wallHeight/2, -30, wallThickness, wallHeight, 12);
-  createWall(-22, wallHeight/2, -32, wallThickness, wallHeight, 8);
-  createWall(-22, wallHeight/2, -28, wallThickness, wallHeight, 4);
+  // ===== NORTHEAST ROOM (40, -40) =====
+  createFloor(roomSize * 2, -roomSize * 2, roomSize, roomSize);
+  
+  createWall(roomSize * 2, -roomSize * 2 - halfRoom, roomSize, wallThickness);
+  createWall(roomSize * 2, -roomSize * 2 + halfRoom, roomSize, wallThickness);
+  createWall(roomSize * 2 + halfRoom, -roomSize * 2, wallThickness, roomSize);
+  
+  // West wall with doorway
+  createWall(roomSize * 2 - halfRoom, -roomSize * 2 - halfRoom + 4, wallThickness, 8);
+  createWall(roomSize * 2 - halfRoom, -roomSize * 2 + halfRoom - 4, wallThickness, 8);
 
-  // NORTHEAST CORRIDOR (18, -30) - 12x4
-  createFloor(14, -30, 12, 4);
-  createWall(14, wallHeight/2, -32, 12, wallHeight, wallThickness);
-  createWall(14, wallHeight/2, -28, 12, wallHeight, wallThickness);
+  // ===== NORTHWEST CORRIDOR (-20, -40) =====
+  createFloor(-roomSize, -roomSize * 2, roomSize, corridorWidth);
+  createWall(-roomSize, -roomSize * 2 - halfCorridor, roomSize, wallThickness);
+  createWall(-roomSize, -roomSize * 2 + halfCorridor, roomSize, wallThickness);
 
-  // NORTHEAST ROOM (28, -30) - 12x12
-  createFloor(28, -30, 12, 12);
-  createWall(28, wallHeight/2, -36, 12, wallHeight, wallThickness);
-  createWall(28, wallHeight/2, -24, 12, wallHeight, wallThickness);
-  createWall(34, wallHeight/2, -30, wallThickness, wallHeight, 12);
-  createWall(22, wallHeight/2, -32, wallThickness, wallHeight, 8);
-  createWall(22, wallHeight/2, -28, wallThickness, wallHeight, 4);
+  // ===== NORTHWEST ROOM (-40, -40) =====
+  createFloor(-roomSize * 2, -roomSize * 2, roomSize, roomSize);
+  
+  createWall(-roomSize * 2, -roomSize * 2 - halfRoom, roomSize, wallThickness);
+  createWall(-roomSize * 2, -roomSize * 2 + halfRoom, roomSize, wallThickness);
+  createWall(-roomSize * 2 - halfRoom, -roomSize * 2, wallThickness, roomSize);
+  
+  // East wall with doorway
+  createWall(-roomSize * 2 + halfRoom, -roomSize * 2 - halfRoom + 4, wallThickness, 8);
+  createWall(-roomSize * 2 + halfRoom, -roomSize * 2 + halfRoom - 4, wallThickness, 8);
 
-  // EAST CORRIDOR (20, 0) - 10x4
-  createFloor(15, 0, 10, 4);
-  createWall(15, wallHeight/2, -2, 10, wallHeight, wallThickness);
-  createWall(15, wallHeight/2, 2, 10, wallHeight, wallThickness);
+  // ===== EAST CORRIDOR (20, 0) =====
+  createFloor(roomSize, 0, roomSize, corridorWidth);
+  createWall(roomSize, -halfCorridor, roomSize, wallThickness);
+  createWall(roomSize, halfCorridor, roomSize, wallThickness);
 
-  // EAST ROOM (30, 0) - 16x16
-  createFloor(30, 0, 16, 16);
-  createWall(22, wallHeight/2, -6, wallThickness, wallHeight, 4);
-  createWall(22, wallHeight/2, 6, wallThickness, wallHeight, 4);
-  createWall(38, wallHeight/2, 0, wallThickness, wallHeight, 16);
-  createWall(30, wallHeight/2, -8, 16, wallHeight, wallThickness);
-  createWall(26, wallHeight/2, 8, 8, wallHeight, wallThickness);
-  createWall(34, wallHeight/2, 8, 8, wallHeight, wallThickness);
+  // ===== EAST ROOM (40, 0) =====
+  createFloor(roomSize * 2, 0, roomSize, roomSize);
+  
+  createWall(roomSize * 2, -halfRoom, roomSize, wallThickness);
+  createWall(roomSize * 2, halfRoom, roomSize, wallThickness);
+  createWall(roomSize * 2 + halfRoom, 0, wallThickness, roomSize);
+  
+  // West wall with doorway
+  createWall(roomSize * 2 - halfRoom, -halfRoom + 4, wallThickness, 8);
+  createWall(roomSize * 2 - halfRoom, halfRoom - 4, wallThickness, 8);
 
-  // SOUTHEAST CORRIDOR (30, 18) - 4x12
-  createFloor(30, 14, 4, 12);
-  createWall(28, wallHeight/2, 14, wallThickness, wallHeight, 12);
-  createWall(32, wallHeight/2, 14, wallThickness, wallHeight, 12);
+  // ===== WEST CORRIDOR (-20, 0) =====
+  createFloor(-roomSize, 0, roomSize, corridorWidth);
+  createWall(-roomSize, -halfCorridor, roomSize, wallThickness);
+  createWall(-roomSize, halfCorridor, roomSize, wallThickness);
 
-  // SOUTHEAST ROOM (30, 28) - 14x14
-  createFloor(30, 28, 14, 14);
-  createWall(30, wallHeight/2, 35, 14, wallHeight, wallThickness);
-  createWall(28, wallHeight/2, 21, 4, wallHeight, wallThickness);
-  createWall(32, wallHeight/2, 21, 4, wallHeight, wallThickness);
-  createWall(37, wallHeight/2, 28, wallThickness, wallHeight, 14);
-  createWall(23, wallHeight/2, 28, wallThickness, wallHeight, 14);
+  // ===== WEST ROOM (-40, 0) =====
+  createFloor(-roomSize * 2, 0, roomSize, roomSize);
+  
+  createWall(-roomSize * 2, -halfRoom, roomSize, wallThickness);
+  createWall(-roomSize * 2, halfRoom, roomSize, wallThickness);
+  createWall(-roomSize * 2 - halfRoom, 0, wallThickness, roomSize);
+  
+  // East wall with doorway
+  createWall(-roomSize * 2 + halfRoom, -halfRoom + 4, wallThickness, 8);
+  createWall(-roomSize * 2 + halfRoom, halfRoom - 4, wallThickness, 8);
 
-  // SOUTH CORRIDOR (0, 20) - 4x10
-  createFloor(0, 15, 4, 10);
-  createWall(-2, wallHeight/2, 15, wallThickness, wallHeight, 10);
-  createWall(2, wallHeight/2, 15, wallThickness, wallHeight, 10);
+  // ===== SOUTH CORRIDOR (0, 20) =====
+  createFloor(0, roomSize, corridorWidth, roomSize);
+  createWall(-halfCorridor, roomSize, wallThickness, roomSize);
+  createWall(halfCorridor, roomSize, wallThickness, roomSize);
 
-  // SOUTH ROOM (0, 30) - 16x16
-  createFloor(0, 30, 16, 16);
-  createWall(0, wallHeight/2, 38, 16, wallHeight, wallThickness);
-  createWall(-6, wallHeight/2, 22, 4, wallHeight, wallThickness);
-  createWall(6, wallHeight/2, 22, 4, wallHeight, wallThickness);
-  createWall(8, wallHeight/2, 26, wallThickness, wallHeight, 4);
-  createWall(8, wallHeight/2, 34, wallThickness, wallHeight, 8);
-  createWall(-8, wallHeight/2, 26, wallThickness, wallHeight, 4);
-  createWall(-8, wallHeight/2, 34, wallThickness, wallHeight, 8);
+  // ===== SOUTH ROOM (0, 40) =====
+  createFloor(0, roomSize * 2, roomSize, roomSize);
+  
+  // North wall with doorway
+  createWall(-halfRoom + 4, roomSize * 2 - halfRoom, 8, wallThickness);
+  createWall(halfRoom - 4, roomSize * 2 - halfRoom, 8, wallThickness);
+  
+  // South wall
+  createWall(0, roomSize * 2 + halfRoom, roomSize, wallThickness);
+  
+  // East wall with doorway
+  createWall(halfRoom, roomSize * 2 - halfRoom + 4, wallThickness, 8);
+  createWall(halfRoom, roomSize * 2 + halfRoom - 4, wallThickness, 8);
+  
+  // West wall with doorway
+  createWall(-halfRoom, roomSize * 2 - halfRoom + 4, wallThickness, 8);
+  createWall(-halfRoom, roomSize * 2 + halfRoom - 4, wallThickness, 8);
 
-  // SOUTHWEST CORRIDOR (-18, 30) - 12x4
-  createFloor(-14, 30, 12, 4);
-  createWall(-14, wallHeight/2, 28, 12, wallHeight, wallThickness);
-  createWall(-14, wallHeight/2, 32, 12, wallHeight, wallThickness);
+  // ===== SOUTHEAST CORRIDOR (20, 40) =====
+  createFloor(roomSize, roomSize * 2, roomSize, corridorWidth);
+  createWall(roomSize, roomSize * 2 - halfCorridor, roomSize, wallThickness);
+  createWall(roomSize, roomSize * 2 + halfCorridor, roomSize, wallThickness);
 
-  // SOUTHWEST ROOM (-28, 30) - 14x14
-  createFloor(-28, 30, 14, 14);
-  createWall(-28, wallHeight/2, 37, 14, wallHeight, wallThickness);
-  createWall(-28, wallHeight/2, 23, 14, wallHeight, wallThickness);
-  createWall(-35, wallHeight/2, 30, wallThickness, wallHeight, 14);
-  createWall(-21, wallHeight/2, 28, wallThickness, wallHeight, 4);
-  createWall(-21, wallHeight/2, 32, wallThickness, wallHeight, 4);
+  // ===== SOUTHEAST ROOM (40, 40) =====
+  createFloor(roomSize * 2, roomSize * 2, roomSize, roomSize);
+  
+  createWall(roomSize * 2, roomSize * 2 - halfRoom, roomSize, wallThickness);
+  createWall(roomSize * 2, roomSize * 2 + halfRoom, roomSize, wallThickness);
+  createWall(roomSize * 2 + halfRoom, roomSize * 2, wallThickness, roomSize);
+  
+  // West wall with doorway
+  createWall(roomSize * 2 - halfRoom, roomSize * 2 - halfRoom + 4, wallThickness, 8);
+  createWall(roomSize * 2 - halfRoom, roomSize * 2 + halfRoom - 4, wallThickness, 8);
 
-  // SOUTHEAST LOWER CORRIDOR (18, 30) - 12x4
-  createFloor(14, 30, 12, 4);
-  createWall(14, wallHeight/2, 28, 12, wallHeight, wallThickness);
-  createWall(14, wallHeight/2, 32, 12, wallHeight, wallThickness);
+  // ===== SOUTHWEST CORRIDOR (-20, 40) =====
+  createFloor(-roomSize, roomSize * 2, roomSize, corridorWidth);
+  createWall(-roomSize, roomSize * 2 - halfCorridor, roomSize, wallThickness);
+  createWall(-roomSize, roomSize * 2 + halfCorridor, roomSize, wallThickness);
 
-  // SOUTHEAST LOWER ROOM (28, 30) - 14x14
-  createFloor(28, 30, 14, 14);
-  createWall(28, wallHeight/2, 37, 14, wallHeight, wallThickness);
-  createWall(28, wallHeight/2, 23, 14, wallHeight, wallThickness);
-  createWall(35, wallHeight/2, 30, wallThickness, wallHeight, 14);
-  createWall(21, wallHeight/2, 28, wallThickness, wallHeight, 4);
-  createWall(21, wallHeight/2, 32, wallThickness, wallHeight, 4);
-
-  // WEST CORRIDOR (-20, 0) - 10x4
-  createFloor(-15, 0, 10, 4);
-  createWall(-15, wallHeight/2, -2, 10, wallHeight, wallThickness);
-  createWall(-15, wallHeight/2, 2, 10, wallHeight, wallThickness);
-
-  // WEST ROOM (-30, 0) - 16x16
-  createFloor(-30, 0, 16, 16);
-  createWall(-22, wallHeight/2, -6, wallThickness, wallHeight, 4);
-  createWall(-22, wallHeight/2, 6, wallThickness, wallHeight, 4);
-  createWall(-38, wallHeight/2, 0, wallThickness, wallHeight, 16);
-  createWall(-30, wallHeight/2, -8, 16, wallHeight, wallThickness);
-  createWall(-26, wallHeight/2, 8, 8, wallHeight, wallThickness);
-  createWall(-34, wallHeight/2, 8, 8, wallHeight, wallThickness);
-
-  // NORTHWEST UPPER CORRIDOR (-30, -18) - 4x12
-  createFloor(-30, -14, 4, 12);
-  createWall(-32, wallHeight/2, -14, wallThickness, wallHeight, 12);
-  createWall(-28, wallHeight/2, -14, wallThickness, wallHeight, 12);
-
-  // NORTHWEST UPPER ROOM (-30, -28) - 12x12
-  createFloor(-30, -28, 12, 12);
-  createWall(-30, wallHeight/2, -34, 12, wallHeight, wallThickness);
-  createWall(-28, wallHeight/2, -22, 4, wallHeight, wallThickness);
-  createWall(-32, wallHeight/2, -22, 4, wallHeight, wallThickness);
-  createWall(-36, wallHeight/2, -28, wallThickness, wallHeight, 12);
-  createWall(-24, wallHeight/2, -28, wallThickness, wallHeight, 12);
-
-  // SOUTHWEST LOWER CORRIDOR (-30, 18) - 4x12
-  createFloor(-30, 14, 4, 12);
-  createWall(-32, wallHeight/2, 14, wallThickness, wallHeight, 12);
-  createWall(-28, wallHeight/2, 14, wallThickness, wallHeight, 12);
-
-  // SOUTHWEST LOWER ROOM (-30, 28) - 12x12
-  createFloor(-30, 28, 12, 12);
-  createWall(-30, wallHeight/2, 34, 12, wallHeight, wallThickness);
-  createWall(-28, wallHeight/2, 22, 4, wallHeight, wallThickness);
-  createWall(-32, wallHeight/2, 22, 4, wallHeight, wallThickness);
-  createWall(-36, wallHeight/2, 28, wallThickness, wallHeight, 12);
-  createWall(-24, wallHeight/2, 28, wallThickness, wallHeight, 12);
+  // ===== SOUTHWEST ROOM (-40, 40) =====
+  createFloor(-roomSize * 2, roomSize * 2, roomSize, roomSize);
+  
+  createWall(-roomSize * 2, roomSize * 2 - halfRoom, roomSize, wallThickness);
+  createWall(-roomSize * 2, roomSize * 2 + halfRoom, roomSize, wallThickness);
+  createWall(-roomSize * 2 - halfRoom, roomSize * 2, wallThickness, roomSize);
+  
+  // East wall with doorway
+  createWall(-roomSize * 2 + halfRoom, roomSize * 2 - halfRoom + 4, wallThickness, 8);
+  createWall(-roomSize * 2 + halfRoom, roomSize * 2 + halfRoom - 4, wallThickness, 8);
 
   // Player spawn
   level.spawnPoints.push({
@@ -220,64 +217,57 @@ export function createLevel1(): Level {
     type: 'player',
   });
 
-  // ENEMIES (30 total)
-  // Central Hub (3)
+  // ENEMIES (30 total) - 3-4 per room
+  // Central Hub
   level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(6, 1, 6), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
   level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(-6, 1, 6), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
   level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(0, 1, -6), rotation: new THREE.Euler(0, Math.PI, 0), patrolPoints: [] });
 
-  // North Room (3)
-  level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(0, 1, -30), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
-  level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(4, 1, -26), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
-  level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(-4, 1, -34), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  // North Room
+  level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(0, 1, -40), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(6, 1, -36), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(-6, 1, -44), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
 
-  // Northwest Room (2)
-  level.enemies.push({ type: EnemyType.HEAVY, position: new THREE.Vector3(-28, 1, -30), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
-  level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(-25, 1, -27), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  // Northeast Room
+  level.enemies.push({ type: EnemyType.HEAVY, position: new THREE.Vector3(40, 1, -40), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(36, 1, -36), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(44, 1, -44), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
 
-  // Northeast Room (2)
-  level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(28, 1, -30), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
-  level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(25, 1, -33), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  // Northwest Room
+  level.enemies.push({ type: EnemyType.HEAVY, position: new THREE.Vector3(-40, 1, -40), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(-36, 1, -36), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(-44, 1, -44), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
 
-  // East Room (3)
-  level.enemies.push({ type: EnemyType.HEAVY, position: new THREE.Vector3(30, 1, 0), rotation: new THREE.Euler(0, Math.PI, 0), patrolPoints: [] });
-  level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(26, 1, 4), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
-  level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(34, 1, -4), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  // East Room
+  level.enemies.push({ type: EnemyType.HEAVY, position: new THREE.Vector3(40, 1, 0), rotation: new THREE.Euler(0, Math.PI, 0), patrolPoints: [] });
+  level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(36, 1, 4), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(44, 1, -4), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
 
-  // Southeast Room (2)
-  level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(30, 1, 28), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
-  level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(27, 1, 31), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  // West Room
+  level.enemies.push({ type: EnemyType.HEAVY, position: new THREE.Vector3(-40, 1, 0), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(-36, 1, 4), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(-44, 1, -4), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
 
-  // South Room (3)
-  level.enemies.push({ type: EnemyType.HEAVY, position: new THREE.Vector3(0, 1, 30), rotation: new THREE.Euler(0, Math.PI, 0), patrolPoints: [] });
-  level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(4, 1, 26), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
-  level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(-4, 1, 34), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  // South Room
+  level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(0, 1, 40), rotation: new THREE.Euler(0, Math.PI, 0), patrolPoints: [] });
+  level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(6, 1, 36), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(-6, 1, 44), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
 
-  // Southwest Room (2)
-  level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(-28, 1, 30), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
-  level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(-25, 1, 33), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  // Southeast Room
+  level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(40, 1, 40), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(36, 1, 36), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(44, 1, 44), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
 
-  // Southeast Lower Room (2)
-  level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(28, 1, 30), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
-  level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(25, 1, 27), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
-
-  // West Room (3)
-  level.enemies.push({ type: EnemyType.HEAVY, position: new THREE.Vector3(-30, 1, 0), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
-  level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(-26, 1, 4), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
-  level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(-34, 1, -4), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
-
-  // Northwest Upper Room (2)
-  level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(-30, 1, -28), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
-  level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(-27, 1, -25), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
-
-  // Southwest Lower Room (1)
-  level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(-30, 1, 28), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  // Southwest Room
+  level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(-40, 1, 40), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(-36, 1, 36), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(-44, 1, 44), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
 
   // Powerups
-  level.powerups.push({ type: PowerupType.HEALTH, position: new THREE.Vector3(0, 1, -30), respawnTime: null });
-  level.powerups.push({ type: PowerupType.AMMO, position: new THREE.Vector3(30, 1, 0), respawnTime: null });
-  level.powerups.push({ type: PowerupType.HEALTH, position: new THREE.Vector3(0, 1, 30), respawnTime: null });
-  level.powerups.push({ type: PowerupType.AMMO, position: new THREE.Vector3(-30, 1, 0), respawnTime: null });
+  level.powerups.push({ type: PowerupType.HEALTH, position: new THREE.Vector3(0, 1, -40), respawnTime: null });
+  level.powerups.push({ type: PowerupType.AMMO, position: new THREE.Vector3(40, 1, 0), respawnTime: null });
+  level.powerups.push({ type: PowerupType.HEALTH, position: new THREE.Vector3(0, 1, 40), respawnTime: null });
+  level.powerups.push({ type: PowerupType.AMMO, position: new THREE.Vector3(-40, 1, 0), respawnTime: null });
 
   return level;
 }
