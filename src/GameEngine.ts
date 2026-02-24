@@ -394,16 +394,19 @@ export class GameEngine {
     const direction = new THREE.Vector3(0, 0, -1);
     direction.applyQuaternion(this.renderSystem.camera.quaternion);
     
-    // Fire position is from weapon barrel tip
+    // Calculate fire position from weapon barrel tip
+    // Weapon is at offset (0.3, -0.3, -0.5) from camera, scaled 2x
+    // Barrel extends to approximately z = -0.25 in weapon space, scaled = -0.5
+    const weaponOffset = new THREE.Vector3(0.3, -0.3, -0.5);
+    weaponOffset.applyQuaternion(this.renderSystem.camera.quaternion);
+    
     const firePosition = this.renderSystem.camera.position.clone();
+    firePosition.add(weaponOffset);
     
-    // Offset to weapon position (right side, slightly down, forward)
-    const rightOffset = new THREE.Vector3(0.3, -0.2, -0.5);
-    rightOffset.applyQuaternion(this.renderSystem.camera.quaternion);
-    firePosition.add(rightOffset);
-    
-    // Add forward offset for barrel tip
-    firePosition.add(direction.clone().multiplyScalar(0.3));
+    // Add barrel tip offset (forward from weapon position)
+    // Barrel is at -0.5 in weapon local space, need to go further forward
+    const barrelTipOffset = direction.clone().multiplyScalar(1.2);
+    firePosition.add(barrelTipOffset);
 
     // Fire the weapon
     const projectiles = mode === 'primary' 
@@ -468,6 +471,10 @@ export class GameEngine {
     
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.copy(projectile.position);
+    
+    // Set render order lower than weapon (999) so weapon always renders on top
+    mesh.renderOrder = 1;
+    
     this.renderSystem.addToScene(mesh);
     
     // Store projectile data
