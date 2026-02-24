@@ -127,11 +127,10 @@ export class ProjectileSystem {
     let geometry: THREE.BufferGeometry;
     
     if (projectile.color === 0x00ff00) {
-      // Green acid - teardrop shape
-      // Combine a sphere (top) with a cone (bottom) for raindrop effect
+      // Green acid - teardrop shape oriented towards direction of travel
       const dropGroup = new THREE.Group();
       
-      // Top sphere part
+      // Top sphere part (rounded end - faces forward)
       const sphereGeometry = new THREE.SphereGeometry(0.15, 8, 8, 0, Math.PI * 2, 0, Math.PI / 2);
       const sphereMesh = new THREE.Mesh(sphereGeometry, new THREE.MeshStandardMaterial({
         color: projectile.color,
@@ -140,10 +139,11 @@ export class ProjectileSystem {
         transparent: true,
         opacity: 0.9
       }));
+      sphereMesh.rotation.x = Math.PI; // Flip so rounded part faces forward
       dropGroup.add(sphereMesh);
       
-      // Bottom cone part (pointed)
-      const coneGeometry = new THREE.ConeGeometry(0.15, 0.25, 8);
+      // Bottom cone part (pointed end - faces backward)
+      const coneGeometry = new THREE.ConeGeometry(0.15, 0.3, 8);
       const coneMesh = new THREE.Mesh(coneGeometry, new THREE.MeshStandardMaterial({
         color: projectile.color,
         emissive: projectile.color,
@@ -151,8 +151,24 @@ export class ProjectileSystem {
         transparent: true,
         opacity: 0.9
       }));
-      coneMesh.position.y = -0.125;
+      coneMesh.position.z = 0.15; // Position behind the sphere
+      coneMesh.rotation.x = -Math.PI / 2; // Point backward along Z axis
       dropGroup.add(coneMesh);
+      
+      // Orient the droplet to face the direction of travel
+      if (projectile.velocity.length() > 0) {
+        const direction = projectile.velocity.clone().normalize();
+        
+        // Calculate rotation to align droplet with velocity
+        // The droplet points along +Z by default, so we need to rotate it
+        const targetQuaternion = new THREE.Quaternion();
+        const up = new THREE.Vector3(0, 1, 0);
+        const matrix = new THREE.Matrix4();
+        matrix.lookAt(new THREE.Vector3(0, 0, 0), direction, up);
+        targetQuaternion.setFromRotationMatrix(matrix);
+        
+        dropGroup.quaternion.copy(targetQuaternion);
+      }
       
       dropGroup.position.copy(projectile.position);
       dropGroup.renderOrder = 1;
@@ -274,6 +290,17 @@ export class ProjectileSystem {
 
       if (projectile.mesh) {
         projectile.mesh.position.copy(projectile.position);
+        
+        // Update rotation for droplet projectiles to face direction of travel
+        if (projectile.color === 0x00ff00 && projectile.velocity.length() > 0) {
+          const direction = projectile.velocity.clone().normalize();
+          const targetQuaternion = new THREE.Quaternion();
+          const up = new THREE.Vector3(0, 1, 0);
+          const matrix = new THREE.Matrix4();
+          matrix.lookAt(new THREE.Vector3(0, 0, 0), direction, up);
+          targetQuaternion.setFromRotationMatrix(matrix);
+          projectile.mesh.quaternion.copy(targetQuaternion);
+        }
       }
 
       // Check collision with player
