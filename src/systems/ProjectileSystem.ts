@@ -123,19 +123,58 @@ export class ProjectileSystem {
     }
 
   private createEnemyProjectileVisual(projectile: EnemyProjectile): void {
-    const geometry = new THREE.SphereGeometry(0.15, 8, 8);
-    const material = new THREE.MeshStandardMaterial({
-      color: projectile.color,
-      emissive: projectile.color,
-      emissiveIntensity: 2
-    });
+    // Create teardrop/raindrop shape for acid projectiles
+    let geometry: THREE.BufferGeometry;
+    
+    if (projectile.color === 0x00ff00) {
+      // Green acid - teardrop shape
+      // Combine a sphere (top) with a cone (bottom) for raindrop effect
+      const dropGroup = new THREE.Group();
+      
+      // Top sphere part
+      const sphereGeometry = new THREE.SphereGeometry(0.15, 8, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+      const sphereMesh = new THREE.Mesh(sphereGeometry, new THREE.MeshStandardMaterial({
+        color: projectile.color,
+        emissive: projectile.color,
+        emissiveIntensity: 2,
+        transparent: true,
+        opacity: 0.9
+      }));
+      dropGroup.add(sphereMesh);
+      
+      // Bottom cone part (pointed)
+      const coneGeometry = new THREE.ConeGeometry(0.15, 0.25, 8);
+      const coneMesh = new THREE.Mesh(coneGeometry, new THREE.MeshStandardMaterial({
+        color: projectile.color,
+        emissive: projectile.color,
+        emissiveIntensity: 2,
+        transparent: true,
+        opacity: 0.9
+      }));
+      coneMesh.position.y = -0.125;
+      dropGroup.add(coneMesh);
+      
+      dropGroup.position.copy(projectile.position);
+      dropGroup.renderOrder = 1;
+      
+      this.renderSystem.addToScene(dropGroup);
+      projectile.mesh = dropGroup as any;
+    } else {
+      // Other enemy projectiles - regular sphere
+      geometry = new THREE.SphereGeometry(0.15, 8, 8);
+      const material = new THREE.MeshStandardMaterial({
+        color: projectile.color,
+        emissive: projectile.color,
+        emissiveIntensity: 2
+      });
 
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.copy(projectile.position);
-    mesh.renderOrder = 1;
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.copy(projectile.position);
+      mesh.renderOrder = 1;
 
-    this.renderSystem.addToScene(mesh);
-    projectile.mesh = mesh;
+      this.renderSystem.addToScene(mesh);
+      projectile.mesh = mesh;
+    }
   }
 
   private updatePlayerProjectiles(deltaTime: number): void {

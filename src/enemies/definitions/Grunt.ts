@@ -11,6 +11,6 @@ export const GRUNT_CONFIG: EnemyConfig = {
   attackRange: 15,
   attackCooldown: 2,
   projectileSpeed: 10,
-  projectileColor: 0xff6600, // Orange
+  projectileColor: 0x00ff00, // Green acid
   movementPattern: 'strafe'
 };
