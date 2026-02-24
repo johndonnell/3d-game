@@ -481,6 +481,30 @@ export class GameEngine {
           // Grunts stay on ground (low creatures), others elevated
           if (ai.enemyType === 'GRUNT') {
             (ai.entity as any).mesh.position.y = 0;
+            
+            // Animate grunt legs for walking
+            const mesh = (ai.entity as any).mesh;
+            if (mesh.animationTime !== undefined) {
+              mesh.animationTime += deltaTime * 8; // Animation speed
+              
+              // Find leg meshes and animate them
+              const frontLegLeft = mesh.getObjectByName('frontLegLeft');
+              const frontLegRight = mesh.getObjectByName('frontLegRight');
+              const backLegLeft = mesh.getObjectByName('backLegLeft');
+              const backLegRight = mesh.getObjectByName('backLegRight');
+              
+              if (frontLegLeft && frontLegRight && backLegLeft && backLegRight) {
+                // Alternating leg movement (front left with back right, front right with back left)
+                const swingAmount = 0.15;
+                const swing = Math.sin(mesh.animationTime) * swingAmount;
+                
+                frontLegLeft.rotation.x = swing;
+                backLegRight.rotation.x = swing;
+                
+                frontLegRight.rotation.x = -swing;
+                backLegLeft.rotation.x = -swing;
+              }
+            }
           } else {
             (ai.entity as any).mesh.position.y += 1;
           }
