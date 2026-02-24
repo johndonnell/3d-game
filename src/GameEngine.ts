@@ -8,6 +8,7 @@ import { PhysicsSystem } from './systems/PhysicsSystem';
 import { InputSystem } from './systems/InputSystem';
 import { AudioSystem } from './systems/AudioSystem';
 import { RenderSystem } from './systems/RenderSystem';
+import { ProjectileSystem } from './systems/ProjectileSystem';
 import { LevelManager } from './levels/LevelManager';
 import { Entity } from './core/Entity';
 import { HealthComponent } from './components/HealthComponent';
@@ -26,6 +27,7 @@ export class GameEngine {
   private inputSystem: InputSystem;
   private audioSystem: AudioSystem;
   private renderSystem: RenderSystem;
+  private projectileSystem: ProjectileSystem;
   private levelManager: LevelManager;
   private gameState: GameState;
   private lastTime: number;
@@ -34,9 +36,7 @@ export class GameEngine {
   private cameraYaw: number;
   private cameraPitch: number;
   private weaponModel: WeaponModel | null;
-  private activeProjectiles: any[];
   private enemyAIs: EnemyAI[];
-  private enemyProjectiles: EnemyProjectile[];
 
   constructor() {
     this.entityManager = new EntityManager();
@@ -44,6 +44,7 @@ export class GameEngine {
     this.inputSystem = new InputSystem();
     this.audioSystem = new AudioSystem();
     this.renderSystem = new RenderSystem();
+    this.projectileSystem = new ProjectileSystem(this.entityManager, this.renderSystem);
     this.levelManager = new LevelManager(this.renderSystem);
     this.gameState = GameState.MENU;
     this.lastTime = 0;
@@ -52,9 +53,7 @@ export class GameEngine {
     this.cameraYaw = 0;
     this.cameraPitch = 0;
     this.weaponModel = null;
-    this.activeProjectiles = [];
     this.enemyAIs = [];
-    this.enemyProjectiles = [];
   }
 
   async initialize(canvas: HTMLCanvasElement): Promise<void> {
@@ -173,8 +172,7 @@ export class GameEngine {
     this.updateEnemies(deltaTime);
 
     // Update projectiles
-    this.updateProjectiles(deltaTime);
-    this.updateEnemyProjectiles(deltaTime);
+    this.projectileSystem.update(deltaTime, this.player);
 
     // Update entities
     this.entityManager.update(deltaTime);
@@ -320,175 +318,42 @@ export class GameEngine {
   }
 
   private fireWeapon(weaponComponent: WeaponComponent, mode: 'primary' | 'secondary'): void {
-    if (!this.player || !this.weaponModel) return;
+      if (!this.player || !this.weaponModel) return;
 
-    // Get firing direction from camera
-    const direction = new THREE.Vector3(0, 0, -1);
-    direction.applyQuaternion(this.renderSystem.camera.quaternion);
-    
-    // Calculate fire position from weapon barrel tip
-    const weaponOffset = new THREE.Vector3(0.3, -0.3, -0.5);
-    weaponOffset.applyQuaternion(this.renderSystem.camera.quaternion);
-    
-    const firePosition = this.renderSystem.camera.position.clone();
-    firePosition.add(weaponOffset);
-    
-    // Add barrel tip offset (forward from weapon position)
-    const barrelTipOffset = direction.clone().multiplyScalar(this.weaponModel.getBarrelTipOffset());
-    firePosition.add(barrelTipOffset);
+      // Get firing direction from camera
+      const direction = new THREE.Vector3(0, 0, -1);
+      direction.applyQuaternion(this.renderSystem.camera.quaternion);
 
-    // Fire the weapon
-    const projectiles = mode === 'primary' 
-      ? weaponComponent.firePrimary(firePosition, direction, this.player.id)
-      : weaponComponent.fireSecondary(firePosition, direction, this.player.id);
+      // Calculate fire position from weapon barrel tip
+      const weaponOffset = new THREE.Vector3(0.3, -0.3, -0.5);
+      weaponOffset.applyQuaternion(this.renderSystem.camera.quaternion);
 
-    if (projectiles) {
-      // Create visual projectiles
-      for (const projectile of projectiles) {
-        this.createProjectileVisual(projectile, mode);
-      }
-      
-      // Add muzzle flash effect
-      this.createMuzzleFlash(firePosition, mode);
-    }
-  }
+      const firePosition = this.renderSystem.camera.position.clone();
+      firePosition.add(weaponOffset);
 
-  private createMuzzleFlash(position: THREE.Vector3, mode: 'primary' | 'secondary'): void {
-    // Create a brief flash at the muzzle
-    const flashGeometry = new THREE.SphereGeometry(mode === 'secondary' ? 0.15 : 0.08, 8, 8);
-    const flashMaterial = new THREE.MeshBasicMaterial({ 
-      color: mode === 'secondary' ? 0x00ffff : 0xff0000,
-      transparent: true,
-      opacity: 0.8
-    });
-    const flash = new THREE.Mesh(flashGeometry, flashMaterial);
-    flash.position.copy(position);
-    this.renderSystem.addToScene(flash);
-    
-    // Remove flash after a short time
-    setTimeout(() => {
-      this.renderSystem.removeFromScene(flash);
-    }, 50);
-  }
+      // Add barrel tip offset (forward from weapon position)
+      const barrelTipOffset = direction.clone().multiplyScalar(this.weaponModel.getBarrelTipOffset());
+      firePosition.add(barrelTipOffset);
 
-  private createProjectileVisual(projectile: any, mode: 'primary' | 'secondary'): void {
-    // Create projectile entity
-    const projectileEntity = this.entityManager.createEntity(EntityType.PROJECTILE);
-    projectileEntity.position.copy(projectile.position);
+      // Fire the weapon
+      const projectiles = mode === 'primary' 
+        ? weaponComponent.firePrimary(firePosition, direction, this.player.id)
+        : weaponComponent.fireSecondary(firePosition, direction, this.player.id);
 
-    // Create visual mesh
-    let geometry: THREE.BufferGeometry;
-    let material: THREE.Material;
-    
-    if (mode === 'secondary') {
-      // Large energy ball for charged shot
-      geometry = new THREE.SphereGeometry(0.5, 16, 16);
-      material = new THREE.MeshStandardMaterial({ 
-        color: 0x00ffff,
-        emissive: 0x00ffff,
-        emissiveIntensity: 2
-      });
-    } else {
-      // Small laser beam for primary fire
-      geometry = new THREE.SphereGeometry(0.1, 8, 8);
-      material = new THREE.MeshStandardMaterial({ 
-        color: 0xff0000,
-        emissive: 0xff0000,
-        emissiveIntensity: 2
-      });
-    }
-    
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.copy(projectile.position);
-    
-    // Set render order lower than weapon (999) so weapon always renders on top
-    mesh.renderOrder = 1;
-    
-    this.renderSystem.addToScene(mesh);
-    
-    // Store projectile data
-    projectile.mesh = mesh;
-    projectile.entity = projectileEntity;
-    projectile.lifetime = 5; // 5 seconds
-    
-    // Add to active projectiles list
-    if (!this.activeProjectiles) {
-      this.activeProjectiles = [];
-    }
-    this.activeProjectiles.push(projectile);
-  }
-
-  private updateProjectiles(deltaTime: number): void {
-    if (!this.activeProjectiles) return;
-
-    for (let i = this.activeProjectiles.length - 1; i >= 0; i--) {
-      const projectile = this.activeProjectiles[i];
-      
-      // Update position
-      projectile.position.add(projectile.velocity.clone().multiplyScalar(deltaTime));
-      
-      if (projectile.mesh) {
-        projectile.mesh.position.copy(projectile.position);
-      }
-      
-      // Check collision with enemies
-      const hitEnemy = this.checkProjectileEnemyCollision(projectile);
-      if (hitEnemy) {
-        // Damage enemy
-        const enemyHealth = hitEnemy.getComponent<HealthComponent>('HealthComponent');
-        if (enemyHealth) {
-          enemyHealth.takeDamage(projectile.damage);
-          
-          // Check if enemy died
-          if (enemyHealth.health <= 0) {
-            this.destroyEnemy(hitEnemy);
-          }
+      if (projectiles) {
+        // Add projectiles to projectile system
+        for (const projectile of projectiles) {
+          this.projectileSystem.addPlayerProjectile(projectile, mode);
         }
-        
-        // Remove projectile
-        if (projectile.mesh) {
-          this.renderSystem.removeFromScene(projectile.mesh);
-        }
-        if (projectile.entity) {
-          this.entityManager.destroyEntity(projectile.entity.id);
-        }
-        this.activeProjectiles.splice(i, 1);
-        continue;
-      }
-      
-      // Update lifetime
-      projectile.lifetime -= deltaTime;
-      
-      // Remove if expired
-      if (projectile.lifetime <= 0) {
-        if (projectile.mesh) {
-          this.renderSystem.removeFromScene(projectile.mesh);
-        }
-        if (projectile.entity) {
-          this.entityManager.destroyEntity(projectile.entity.id);
-        }
-        this.activeProjectiles.splice(i, 1);
+
+        // Add muzzle flash effect
+        this.projectileSystem.createMuzzleFlash(firePosition, mode);
       }
     }
-  }
 
-  private checkProjectileEnemyCollision(projectile: any): Entity | null {
-    const enemies = this.entityManager.getEntitiesByType(EntityType.ENEMY);
-    
-    for (const enemy of enemies) {
-      if (!enemy.active) continue;
-      
-      // Simple distance check (sphere collision)
-      const distance = projectile.position.distanceTo(enemy.position);
-      const collisionRadius = 1.0; // Enemy size
-      
-      if (distance < collisionRadius) {
-        return enemy;
-      }
-    }
-    
-    return null;
-  }
+
+
+
 
   private destroyEnemy(enemy: Entity): void {
     // Remove visual mesh
@@ -508,90 +373,32 @@ export class GameEngine {
   }
 
   private updateEnemies(deltaTime: number): void {
-    if (!this.player) return;
+      if (!this.player) return;
 
-    for (let i = this.enemyAIs.length - 1; i >= 0; i--) {
-      const ai = this.enemyAIs[i];
-      
-      // Update AI and get projectile if enemy attacks
-      const projectile = ai.update(deltaTime, this.player.position);
-      
-      if (projectile) {
-        this.createEnemyProjectileVisual(projectile);
-        this.enemyProjectiles.push(projectile);
-      }
-      
-      // Update enemy mesh position
-      if ((ai.entity as any).mesh) {
-        (ai.entity as any).mesh.position.copy(ai.entity.position);
-        (ai.entity as any).mesh.position.y += 1;
-      }
-      
-      // Remove dead enemies
-      if (!ai.isAlive()) {
-        this.destroyEnemy(ai.entity);
+      for (let i = this.enemyAIs.length - 1; i >= 0; i--) {
+        const ai = this.enemyAIs[i];
+
+        // Update AI and get projectile if enemy attacks
+        const projectile = ai.update(deltaTime, this.player.position);
+
+        if (projectile) {
+          this.projectileSystem.addEnemyProjectile(projectile);
+        }
+
+        // Update enemy mesh position
+        if ((ai.entity as any).mesh) {
+          (ai.entity as any).mesh.position.copy(ai.entity.position);
+          (ai.entity as any).mesh.position.y += 1;
+        }
+
+        // Remove dead enemies
+        if (!ai.isAlive()) {
+          this.destroyEnemy(ai.entity);
+        }
       }
     }
-  }
 
-  private createEnemyProjectileVisual(projectile: EnemyProjectile): void {
-    const geometry = new THREE.SphereGeometry(0.15, 8, 8);
-    const material = new THREE.MeshStandardMaterial({
-      color: projectile.color,
-      emissive: projectile.color,
-      emissiveIntensity: 2
-    });
-    
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.copy(projectile.position);
-    mesh.renderOrder = 1;
-    
-    this.renderSystem.addToScene(mesh);
-    projectile.mesh = mesh;
-  }
 
-  private updateEnemyProjectiles(deltaTime: number): void {
-    if (!this.player) return;
-
-    for (let i = this.enemyProjectiles.length - 1; i >= 0; i--) {
-      const projectile = this.enemyProjectiles[i];
-      
-      // Update position
-      projectile.position.add(projectile.velocity.clone().multiplyScalar(deltaTime));
-      
-      if (projectile.mesh) {
-        projectile.mesh.position.copy(projectile.position);
-      }
-      
-      // Check collision with player
-      const distanceToPlayer = projectile.position.distanceTo(this.player.position);
-      if (distanceToPlayer < 1.0) {
-        // Hit player
-        const playerHealth = this.player.getComponent<HealthComponent>('HealthComponent');
-        if (playerHealth) {
-          playerHealth.takeDamage(projectile.damage);
-        }
-        
-        // Remove projectile
-        if (projectile.mesh) {
-          this.renderSystem.removeFromScene(projectile.mesh);
-        }
-        this.enemyProjectiles.splice(i, 1);
-        continue;
-      }
-      
-      // Update lifetime
-      projectile.lifetime -= deltaTime;
-      
-      // Remove if expired
-      if (projectile.lifetime <= 0) {
-        if (projectile.mesh) {
-          this.renderSystem.removeFromScene(projectile.mesh);
-        }
-        this.enemyProjectiles.splice(i, 1);
-      }
-    }
-  }
 
   render(): void {
     this.renderSystem.render();
