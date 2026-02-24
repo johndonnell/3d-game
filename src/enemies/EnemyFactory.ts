@@ -74,53 +74,53 @@ export class EnemyFactory {
     const gruntGroup = new THREE.Group();
     
     const bodyMaterial = new THREE.MeshStandardMaterial({
-      color: 0x4a2511,
-      metalness: 0.2,
-      roughness: 0.8
+      color: 0x4a1a8b,
+      metalness: 0.4,
+      roughness: 0.6
     });
     
     const accentMaterial = new THREE.MeshStandardMaterial({
-      color: 0x8b4513,
-      metalness: 0.3,
-      roughness: 0.7
+      color: 0x6a3fb8,
+      metalness: 0.5,
+      roughness: 0.5
     });
     
     // Main body (elongated, low to ground)
     const bodyGeometry = new THREE.BoxGeometry(1.2, 0.6, 1.8);
     const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
-    body.position.set(0, 0.5, 0);
+    body.position.set(0, 0.3, 0);
     gruntGroup.add(body);
     
     // Head (bug-like, forward-facing)
     const headGeometry = new THREE.BoxGeometry(0.7, 0.5, 0.8);
     const head = new THREE.Mesh(headGeometry, bodyMaterial);
-    head.position.set(0, 0.5, -1.1);
+    head.position.set(0, 0.3, -1.1);
     gruntGroup.add(head);
     
     // Mandibles/jaws (two protruding parts)
     const mandibleGeometry = new THREE.BoxGeometry(0.15, 0.15, 0.4);
     const mandibleLeft = new THREE.Mesh(mandibleGeometry, accentMaterial);
-    mandibleLeft.position.set(-0.25, 0.4, -1.4);
+    mandibleLeft.position.set(-0.25, 0.2, -1.4);
     gruntGroup.add(mandibleLeft);
     
     const mandibleRight = new THREE.Mesh(mandibleGeometry, accentMaterial);
-    mandibleRight.position.set(0.25, 0.4, -1.4);
+    mandibleRight.position.set(0.25, 0.2, -1.4);
     gruntGroup.add(mandibleRight);
     
-    // Eyes (glowing red)
+    // Eyes (glowing cyan/blue)
     const eyeMaterial = new THREE.MeshStandardMaterial({
-      color: 0xff0000,
-      emissive: 0xff0000,
+      color: 0x00ffff,
+      emissive: 0x00ffff,
       emissiveIntensity: 2
     });
     const eyeGeometry = new THREE.SphereGeometry(0.1, 8, 8);
     
     const eyeLeft = new THREE.Mesh(eyeGeometry, eyeMaterial);
-    eyeLeft.position.set(-0.2, 0.6, -1.3);
+    eyeLeft.position.set(-0.2, 0.4, -1.3);
     gruntGroup.add(eyeLeft);
     
     const eyeRight = new THREE.Mesh(eyeGeometry, eyeMaterial);
-    eyeRight.position.set(0.2, 0.6, -1.3);
+    eyeRight.position.set(0.2, 0.4, -1.3);
     gruntGroup.add(eyeRight);
     
     // Front legs (short, positioned forward)
@@ -147,7 +147,7 @@ export class EnemyFactory {
     for (let i = 0; i < 4; i++) {
       const ridgeGeometry = new THREE.BoxGeometry(0.3, 0.2, 0.15);
       const ridge = new THREE.Mesh(ridgeGeometry, accentMaterial);
-      ridge.position.set(0, 0.8, -0.6 + i * 0.4);
+      ridge.position.set(0, 0.6, -0.6 + i * 0.4);
       ridge.rotation.x = Math.PI / 6;
       gruntGroup.add(ridge);
     }
@@ -156,7 +156,7 @@ export class EnemyFactory {
     const tailGeometry = new THREE.ConeGeometry(0.15, 0.5, 8);
     const tail = new THREE.Mesh(tailGeometry, bodyMaterial);
     tail.rotation.x = Math.PI / 2;
-    tail.position.set(0, 0.5, 1.1);
+    tail.position.set(0, 0.3, 1.1);
     gruntGroup.add(tail);
     
     return gruntGroup;

@@ -264,10 +264,19 @@ export class ProjectileSystem {
     for (const enemy of enemies) {
       if (!enemy.active) continue;
 
-      const distance = projectile.position.distanceTo(enemy.position);
+      // Calculate distance in XZ plane (horizontal)
+      const dx = projectile.position.x - enemy.position.x;
+      const dz = projectile.position.z - enemy.position.z;
+      const horizontalDistance = Math.sqrt(dx * dx + dz * dz);
+      
+      // Check vertical distance (Y axis)
+      const dy = Math.abs(projectile.position.y - enemy.position.y);
+      
+      // Collision radius and height tolerance
       const collisionRadius = 1.0;
-
-      if (distance < collisionRadius) {
+      const heightTolerance = 1.0; // Allow hits within 1 unit vertically
+      
+      if (horizontalDistance < collisionRadius && dy < heightTolerance) {
         return enemy;
       }
     }

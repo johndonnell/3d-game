@@ -478,7 +478,12 @@ export class GameEngine {
         // Update enemy mesh position
         if ((ai.entity as any).mesh) {
           (ai.entity as any).mesh.position.copy(ai.entity.position);
-          (ai.entity as any).mesh.position.y += 1;
+          // Grunts stay on ground (low creatures), others elevated
+          if (ai.enemyType === 'GRUNT') {
+            (ai.entity as any).mesh.position.y = 0;
+          } else {
+            (ai.entity as any).mesh.position.y += 1;
+          }
         }
 
         // Remove dead enemies
