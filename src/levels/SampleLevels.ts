@@ -17,8 +17,24 @@ export function createLevel1(): Level {
   const wallMaterial = new THREE.MeshStandardMaterial({ color: 0x303030 });
   const corridorMaterial = new THREE.MeshStandardMaterial({ color: 0x404040 });
 
-  // Helper function to create a room
-  const createRoom = (x: number, z: number, width: number, depth: number) => {
+  // Helper function to create a wall segment
+  const createWallSegment = (x: number, y: number, z: number, width: number, height: number, depth: number) => {
+    const wall = new THREE.Mesh(
+      new THREE.BoxGeometry(width, height, depth),
+      wallMaterial
+    );
+    wall.position.set(x, y, z);
+    level.addGeometry(wall);
+  };
+
+  // Helper function to create a room with doorways
+  const createRoom = (
+    x: number, 
+    z: number, 
+    width: number, 
+    depth: number,
+    doorways: { north?: boolean; south?: boolean; east?: boolean; west?: boolean }
+  ) => {
     // Floor
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(width, depth),
@@ -29,40 +45,44 @@ export function createLevel1(): Level {
     floor.receiveShadow = true;
     level.addGeometry(floor);
 
-    // Walls
     const wallHeight = 5;
-    
-    // North wall
-    const northWall = new THREE.Mesh(
-      new THREE.BoxGeometry(width, wallHeight, 0.5),
-      wallMaterial
-    );
-    northWall.position.set(x, wallHeight / 2, z - depth / 2);
-    level.addGeometry(northWall);
+    const doorWidth = 3;
 
-    // South wall
-    const southWall = new THREE.Mesh(
-      new THREE.BoxGeometry(width, wallHeight, 0.5),
-      wallMaterial
-    );
-    southWall.position.set(x, wallHeight / 2, z + depth / 2);
-    level.addGeometry(southWall);
+    // North wall (with optional doorway)
+    if (doorways.north) {
+      const sideWidth = (width - doorWidth) / 2;
+      createWallSegment(x - width/2 + sideWidth/2, wallHeight/2, z - depth/2, sideWidth, wallHeight, 0.5);
+      createWallSegment(x + width/2 - sideWidth/2, wallHeight/2, z - depth/2, sideWidth, wallHeight, 0.5);
+    } else {
+      createWallSegment(x, wallHeight/2, z - depth/2, width, wallHeight, 0.5);
+    }
 
-    // East wall
-    const eastWall = new THREE.Mesh(
-      new THREE.BoxGeometry(0.5, wallHeight, depth),
-      wallMaterial
-    );
-    eastWall.position.set(x + width / 2, wallHeight / 2, z);
-    level.addGeometry(eastWall);
+    // South wall (with optional doorway)
+    if (doorways.south) {
+      const sideWidth = (width - doorWidth) / 2;
+      createWallSegment(x - width/2 + sideWidth/2, wallHeight/2, z + depth/2, sideWidth, wallHeight, 0.5);
+      createWallSegment(x + width/2 - sideWidth/2, wallHeight/2, z + depth/2, sideWidth, wallHeight, 0.5);
+    } else {
+      createWallSegment(x, wallHeight/2, z + depth/2, width, wallHeight, 0.5);
+    }
 
-    // West wall
-    const westWall = new THREE.Mesh(
-      new THREE.BoxGeometry(0.5, wallHeight, depth),
-      wallMaterial
-    );
-    westWall.position.set(x - width / 2, wallHeight / 2, z);
-    level.addGeometry(westWall);
+    // East wall (with optional doorway)
+    if (doorways.east) {
+      const sideDepth = (depth - doorWidth) / 2;
+      createWallSegment(x + width/2, wallHeight/2, z - depth/2 + sideDepth/2, 0.5, wallHeight, sideDepth);
+      createWallSegment(x + width/2, wallHeight/2, z + depth/2 - sideDepth/2, 0.5, wallHeight, sideDepth);
+    } else {
+      createWallSegment(x + width/2, wallHeight/2, z, 0.5, wallHeight, depth);
+    }
+
+    // West wall (with optional doorway)
+    if (doorways.west) {
+      const sideDepth = (depth - doorWidth) / 2;
+      createWallSegment(x - width/2, wallHeight/2, z - depth/2 + sideDepth/2, 0.5, wallHeight, sideDepth);
+      createWallSegment(x - width/2, wallHeight/2, z + depth/2 - sideDepth/2, 0.5, wallHeight, sideDepth);
+    } else {
+      createWallSegment(x - width/2, wallHeight/2, z, 0.5, wallHeight, depth);
+    }
   };
 
   // Helper function to create a corridor
@@ -77,122 +97,99 @@ export function createLevel1(): Level {
     floor.receiveShadow = true;
     level.addGeometry(floor);
 
-    // Walls (only sides, no ends for connections)
     const wallHeight = 5;
     
     if (width < depth) {
       // Vertical corridor - add east/west walls
-      const eastWall = new THREE.Mesh(
-        new THREE.BoxGeometry(0.5, wallHeight, depth),
-        wallMaterial
-      );
-      eastWall.position.set(x + width / 2, wallHeight / 2, z);
-      level.addGeometry(eastWall);
-
-      const westWall = new THREE.Mesh(
-        new THREE.BoxGeometry(0.5, wallHeight, depth),
-        wallMaterial
-      );
-      westWall.position.set(x - width / 2, wallHeight / 2, z);
-      level.addGeometry(westWall);
+      createWallSegment(x + width/2, wallHeight/2, z, 0.5, wallHeight, depth);
+      createWallSegment(x - width/2, wallHeight/2, z, 0.5, wallHeight, depth);
     } else {
       // Horizontal corridor - add north/south walls
-      const northWall = new THREE.Mesh(
-        new THREE.BoxGeometry(width, wallHeight, 0.5),
-        wallMaterial
-      );
-      northWall.position.set(x, wallHeight / 2, z - depth / 2);
-      level.addGeometry(northWall);
-
-      const southWall = new THREE.Mesh(
-        new THREE.BoxGeometry(width, wallHeight, 0.5),
-        wallMaterial
-      );
-      southWall.position.set(x, wallHeight / 2, z + depth / 2);
-      level.addGeometry(southWall);
+      createWallSegment(x, wallHeight/2, z - depth/2, width, wallHeight, 0.5);
+      createWallSegment(x, wallHeight/2, z + depth/2, width, wallHeight, 0.5);
     }
   };
 
-  // LAYOUT: Central hub with 4 wings, each wing has corridors leading to rooms
+  // LAYOUT: Central hub with 4 wings
   
-  // Central Hub (Room 1) - Large starting area
-  createRoom(0, 0, 20, 20);
+  // Central Hub (Room 1) - doorways on all 4 sides
+  createRoom(0, 0, 20, 20, { north: true, south: true, east: true, west: true });
 
   // NORTH WING
   // Corridor 1: North from hub
-  createCorridor(0, -20, 4, 10);
+  createCorridor(0, -15, 4, 10);
   
-  // Room 2: North room (medium)
-  createRoom(0, -35, 15, 15);
+  // Room 2: North room - doorways south (to corridor), west and east (to branches)
+  createRoom(0, -35, 15, 15, { south: true, west: true, east: true });
   
   // Corridor 2: Northwest branch
-  createCorridor(-12, -35, 10, 4);
+  createCorridor(-17, -35, 10, 4);
   
-  // Room 3: Northwest room (small)
-  createRoom(-25, -35, 12, 12);
+  // Room 3: Northwest room - doorway east (to corridor)
+  createRoom(-30, -35, 12, 12, { east: true });
   
   // Corridor 3: Northeast branch
-  createCorridor(12, -35, 10, 4);
+  createCorridor(17, -35, 10, 4);
   
-  // Room 4: Northeast room (small)
-  createRoom(25, -35, 12, 12);
+  // Room 4: Northeast room - doorway west (to corridor)
+  createRoom(30, -35, 12, 12, { west: true });
 
   // EAST WING
   // Corridor 4: East from hub
-  createCorridor(20, 0, 10, 4);
+  createCorridor(15, 0, 10, 4);
   
-  // Room 5: East room (large)
-  createRoom(35, 0, 18, 18);
+  // Room 5: East room - doorways west (to corridor), north and south (to branches)
+  createRoom(35, 0, 18, 18, { west: true, north: true, south: true });
   
   // Corridor 5: Southeast branch
-  createCorridor(35, 15, 4, 10);
+  createCorridor(35, 18, 4, 10);
   
-  // Room 6: Southeast room (medium)
-  createRoom(35, 30, 14, 14);
+  // Room 6: Southeast room - doorway north (to corridor)
+  createRoom(35, 30, 14, 14, { north: true });
   
   // Corridor 6: Northeast upper branch
-  createCorridor(35, -15, 4, 10);
+  createCorridor(35, -18, 4, 10);
   
-  // Room 7: Northeast upper room (medium)
-  createRoom(35, -30, 14, 14);
+  // Room 7: Northeast upper room - doorway south (to corridor)
+  createRoom(35, -30, 14, 14, { south: true });
 
   // SOUTH WING
   // Corridor 7: South from hub
-  createCorridor(0, 20, 4, 10);
+  createCorridor(0, 15, 4, 10);
   
-  // Room 8: South room (large)
-  createRoom(0, 35, 18, 18);
+  // Room 8: South room - doorways north (to corridor), west and east (to branches)
+  createRoom(0, 35, 18, 18, { north: true, west: true, east: true });
   
   // Corridor 8: Southwest branch
-  createCorridor(-12, 35, 10, 4);
+  createCorridor(-17, 35, 10, 4);
   
-  // Room 9: Southwest room (medium)
-  createRoom(-25, 35, 14, 14);
+  // Room 9: Southwest room - doorway east (to corridor)
+  createRoom(-30, 35, 14, 14, { east: true });
   
   // Corridor 9: Southeast branch
-  createCorridor(12, 35, 10, 4);
+  createCorridor(17, 35, 10, 4);
   
-  // Room 10: Southeast lower room (medium)
-  createRoom(25, 35, 14, 14);
+  // Room 10: Southeast lower room - doorway west (to corridor)
+  createRoom(30, 35, 14, 14, { west: true });
 
   // WEST WING
   // Corridor 10: West from hub
-  createCorridor(-20, 0, 10, 4);
+  createCorridor(-15, 0, 10, 4);
   
-  // Room 11: West room (large)
-  createRoom(-35, 0, 18, 18);
+  // Room 11: West room - doorways east (to corridor), north and south (to branches)
+  createRoom(-35, 0, 18, 18, { east: true, north: true, south: true });
   
   // Corridor 11: Northwest upper branch
-  createCorridor(-35, -15, 4, 10);
+  createCorridor(-35, -18, 4, 10);
   
-  // Room 12: Northwest upper room (small)
-  createRoom(-35, -30, 12, 12);
+  // Room 12: Northwest upper room - doorway south (to corridor)
+  createRoom(-35, -30, 12, 12, { south: true });
   
   // Corridor 12: Southwest branch
-  createCorridor(-35, 15, 4, 10);
+  createCorridor(-35, 18, 4, 10);
   
-  // Room 13: Southwest lower room (small)
-  createRoom(-35, 30, 12, 12);
+  // Room 13: Southwest lower room - doorway north (to corridor)
+  createRoom(-35, 30, 12, 12, { north: true });
 
   // Player spawn in central hub
   level.spawnPoints.push({
@@ -226,7 +223,7 @@ export function createLevel1(): Level {
   // Corridor 1 (1 enemy)
   level.enemies.push({
     type: EnemyType.GRUNT,
-    position: new THREE.Vector3(0, 1, -20),
+    position: new THREE.Vector3(0, 1, -15),
     rotation: new THREE.Euler(0, 0, 0),
     patrolPoints: [],
   });
@@ -254,13 +251,13 @@ export function createLevel1(): Level {
   // Room 3 - Northwest room (2 enemies)
   level.enemies.push({
     type: EnemyType.HEAVY,
-    position: new THREE.Vector3(-25, 1, -35),
+    position: new THREE.Vector3(-30, 1, -35),
     rotation: new THREE.Euler(0, 0, 0),
     patrolPoints: [],
   });
   level.enemies.push({
     type: EnemyType.GRUNT,
-    position: new THREE.Vector3(-22, 1, -32),
+    position: new THREE.Vector3(-27, 1, -32),
     rotation: new THREE.Euler(0, 0, 0),
     patrolPoints: [],
   });
@@ -268,13 +265,13 @@ export function createLevel1(): Level {
   // Room 4 - Northeast room (2 enemies)
   level.enemies.push({
     type: EnemyType.SOLDIER,
-    position: new THREE.Vector3(25, 1, -35),
+    position: new THREE.Vector3(30, 1, -35),
     rotation: new THREE.Euler(0, 0, 0),
     patrolPoints: [],
   });
   level.enemies.push({
     type: EnemyType.GRUNT,
-    position: new THREE.Vector3(22, 1, -38),
+    position: new THREE.Vector3(27, 1, -38),
     rotation: new THREE.Euler(0, 0, 0),
     patrolPoints: [],
   });
@@ -350,13 +347,13 @@ export function createLevel1(): Level {
   // Room 9 - Southwest room (2 enemies)
   level.enemies.push({
     type: EnemyType.SOLDIER,
-    position: new THREE.Vector3(-25, 1, 35),
+    position: new THREE.Vector3(-30, 1, 35),
     rotation: new THREE.Euler(0, 0, 0),
     patrolPoints: [],
   });
   level.enemies.push({
     type: EnemyType.GRUNT,
-    position: new THREE.Vector3(-22, 1, 38),
+    position: new THREE.Vector3(-27, 1, 38),
     rotation: new THREE.Euler(0, 0, 0),
     patrolPoints: [],
   });
@@ -364,7 +361,7 @@ export function createLevel1(): Level {
   // Room 10 - Southeast lower room (2 enemies)
   level.enemies.push({
     type: EnemyType.SOLDIER,
-    position: new THREE.Vector3(25, 1, 35),
+    position: new THREE.Vector3(30, 1, 35),
     rotation: new THREE.Euler(0, 0, 0),
     patrolPoints: [],
   });
