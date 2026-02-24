@@ -5,17 +5,7 @@
 import * as THREE from 'three';
 import { Entity } from '../core/Entity';
 import { HealthComponent } from '../components/HealthComponent';
-
-export interface EnemyConfig {
-  health: number;
-  damage: number;
-  moveSpeed: number;
-  attackRange: number;
-  attackCooldown: number;
-  projectileSpeed: number;
-  projectileColor: number;
-  movementPattern: 'stationary' | 'strafe' | 'circle' | 'chase';
-}
+import { EnemyConfig } from './EnemyConfig';
 
 export interface EnemyProjectile {
   position: THREE.Vector3;
@@ -132,39 +122,3 @@ export class EnemyAI {
     return health ? health.health > 0 : false;
   }
 }
-
-// Predefined enemy configurations
-export const ENEMY_CONFIGS = {
-  GRUNT: {
-    health: 50,
-    damage: 10,
-    moveSpeed: 2,
-    attackRange: 15,
-    attackCooldown: 2,
-    projectileSpeed: 10,
-    projectileColor: 0xff6600,
-    movementPattern: 'strafe' as const
-  },
-  
-  SOLDIER: {
-    health: 75,
-    damage: 15,
-    moveSpeed: 3,
-    attackRange: 20,
-    attackCooldown: 1.5,
-    projectileSpeed: 15,
-    projectileColor: 0xff0000,
-    movementPattern: 'circle' as const
-  },
-  
-  HEAVY: {
-    health: 100,
-    damage: 20,
-    moveSpeed: 1,
-    attackRange: 25,
-    attackCooldown: 3,
-    projectileSpeed: 8,
-    projectileColor: 0xff00ff,
-    movementPattern: 'stationary' as const
-  }
-};

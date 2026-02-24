@@ -16,7 +16,8 @@ import { WeaponComponent } from './components/WeaponComponent';
 import { CollisionComponent } from './components/CollisionComponent';
 import { WeaponModel } from './weapons/WeaponModel';
 import { WeaponFactory } from './weapons/WeaponFactory';
-import { EnemyAI, ENEMY_CONFIGS, EnemyProjectile } from './enemies/EnemyAI';
+import { EnemyAI, EnemyProjectile } from './enemies/EnemyAI';
+import { EnemyFactory } from './enemies/EnemyFactory';
 import { GameState, EntityType } from './types';
 
 export class GameEngine {
@@ -118,42 +119,19 @@ export class GameEngine {
 
     // Spawn enemies from level data
     for (const enemyData of level.enemies) {
-      this.createEnemy(enemyData.position, enemyData.type);
-    }
-  }
+      const { entity, ai, mesh } = EnemyFactory.createEnemy(
+        this.entityManager,
+        enemyData.position,
+        enemyData.type
+      );
 
-  private createEnemy(position: THREE.Vector3, type: string): Entity {
-    // Create enemy entity
-    const enemy = this.entityManager.createEntity(EntityType.ENEMY);
-    enemy.position.copy(position);
-    
-    // Get config based on type
-    const config = type === 'SOLDIER' ? ENEMY_CONFIGS.SOLDIER : ENEMY_CONFIGS.GRUNT;
-    
-    // Add health component
-    const health = new HealthComponent(config.health, 0);
-    enemy.addComponent(health);
-    
-    // Create AI
-    const ai = new EnemyAI(enemy, config);
-    this.enemyAIs.push(ai);
-    
-    // Create visual representation
-    const enemyGeometry = new THREE.BoxGeometry(1, 2, 1);
-    const enemyMaterial = new THREE.MeshStandardMaterial({ 
-      color: 0xff0000,
-      metalness: 0.3,
-      roughness: 0.7
-    });
-    const enemyMesh = new THREE.Mesh(enemyGeometry, enemyMaterial);
-    enemyMesh.position.copy(position);
-    enemyMesh.position.y += 1; // Center at position
-    this.renderSystem.addToScene(enemyMesh);
-    
-    // Store mesh reference on entity for updates
-    (enemy as any).mesh = enemyMesh;
-    
-    return enemy;
+      // Store mesh reference
+      (entity as any).mesh = mesh;
+      this.renderSystem.addToScene(mesh);
+
+      // Store AI
+      this.enemyAIs.push(ai);
+    }
   }
 
   start(): void {
