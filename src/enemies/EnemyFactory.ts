@@ -36,6 +36,9 @@ export class EnemyFactory {
   ): { entity: Entity; ai: EnemyAI; mesh: THREE.Mesh } {
     // Get config
     const config = this.getConfig(enemyType);
+    
+    // Normalize enemy type
+    const normalizedType = enemyType as EnemyType;
 
     // Create entity
     const entity = entityManager.createEntity(EntityType.ENEMY);
@@ -45,8 +48,8 @@ export class EnemyFactory {
     const health = new HealthComponent(config.health, 0);
     entity.addComponent(health);
 
-    // Create AI
-    const ai = new EnemyAI(entity, config);
+    // Create AI with enemy type
+    const ai = new EnemyAI(entity, config, normalizedType);
 
     // Create visual mesh
     const geometry = new THREE.BoxGeometry(1, 2, 1);

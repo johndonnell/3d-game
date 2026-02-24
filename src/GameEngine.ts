@@ -10,6 +10,7 @@ import { AudioSystem } from './systems/AudioSystem';
 import { RenderSystem } from './systems/RenderSystem';
 import { ProjectileSystem } from './systems/ProjectileSystem';
 import { HUDSystem } from './systems/HUDSystem';
+import { DropSystem } from './systems/DropSystem';
 import { LevelManager } from './levels/LevelManager';
 import { Entity } from './core/Entity';
 import { HealthComponent } from './components/HealthComponent';
@@ -30,6 +31,7 @@ export class GameEngine {
   private renderSystem: RenderSystem;
   private projectileSystem: ProjectileSystem;
   private hudSystem: HUDSystem;
+  private dropSystem: DropSystem;
   private levelManager: LevelManager;
   private gameState: GameState;
   private lastTime: number;
@@ -48,6 +50,7 @@ export class GameEngine {
     this.renderSystem = new RenderSystem();
     this.projectileSystem = new ProjectileSystem(this.entityManager, this.renderSystem);
     this.hudSystem = new HUDSystem();
+    this.dropSystem = new DropSystem(this.renderSystem);
     this.levelManager = new LevelManager(this.renderSystem);
     this.gameState = GameState.MENU;
     this.lastTime = 0;
@@ -177,6 +180,9 @@ export class GameEngine {
 
     // Update projectiles
     this.projectileSystem.update(deltaTime, this.player);
+
+    // Update drops
+    this.dropSystem.update(deltaTime, this.player);
 
     // Update entities
     this.entityManager.update(deltaTime);
@@ -405,21 +411,29 @@ export class GameEngine {
 
 
   private destroyEnemy(enemy: Entity): void {
-    // Remove visual mesh
-    if ((enemy as any).mesh) {
-      this.renderSystem.removeFromScene((enemy as any).mesh);
+      // Get enemy type from AI before removing it
+      const aiIndex = this.enemyAIs.findIndex(ai => ai.entity.id === enemy.id);
+      let enemyType = null;
+
+      if (aiIndex !== -1) {
+        enemyType = this.enemyAIs[aiIndex].enemyType;
+        this.enemyAIs.splice(aiIndex, 1);
+      }
+
+      // Spawn drops at enemy position
+      if (enemyType) {
+        this.dropSystem.spawnDropsForEnemy(enemyType, enemy.position);
+      }
+
+      // Remove visual mesh
+      if ((enemy as any).mesh) {
+        this.renderSystem.removeFromScene((enemy as any).mesh);
+      }
+
+      // Deactivate entity
+      enemy.active = false;
+      this.entityManager.destroyEntity(enemy.id);
     }
-    
-    // Remove AI
-    const aiIndex = this.enemyAIs.findIndex(ai => ai.entity.id === enemy.id);
-    if (aiIndex !== -1) {
-      this.enemyAIs.splice(aiIndex, 1);
-    }
-    
-    // Deactivate entity
-    enemy.active = false;
-    this.entityManager.destroyEntity(enemy.id);
-  }
 
   private updateEnemies(deltaTime: number): void {
       if (!this.player) return;

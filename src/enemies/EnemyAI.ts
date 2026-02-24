@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { Entity } from '../core/Entity';
 import { HealthComponent } from '../components/HealthComponent';
 import { EnemyConfig } from './EnemyConfig';
+import { EnemyType } from '../types';
 
 export interface EnemyProjectile {
   position: THREE.Vector3;
@@ -19,14 +20,16 @@ export interface EnemyProjectile {
 export class EnemyAI {
   entity: Entity;
   config: EnemyConfig;
+  enemyType: EnemyType;
   private lastAttackTime: number;
   private movementTimer: number;
   private movementDirection: THREE.Vector3;
   private spawnPosition: THREE.Vector3;
 
-  constructor(entity: Entity, config: EnemyConfig) {
+  constructor(entity: Entity, config: EnemyConfig, enemyType: EnemyType) {
     this.entity = entity;
     this.config = config;
+    this.enemyType = enemyType;
     this.lastAttackTime = 0;
     this.movementTimer = 0;
     this.movementDirection = new THREE.Vector3(1, 0, 0);
