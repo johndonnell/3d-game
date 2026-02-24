@@ -27,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Refactored projectile management into dedicated ProjectileSystem
+- Extracted all projectile logic from GameEngine to ProjectileSystem
+- Centralized player and enemy projectile handling
+
 ### Added
 - Level System with level loading and transitions
 - Level class with geometry, spawn points, and objectives
