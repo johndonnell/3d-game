@@ -130,7 +130,7 @@ export class ProjectileSystem {
       // Green acid - teardrop shape oriented towards direction of travel
       const dropGroup = new THREE.Group();
       
-      // Top sphere part (rounded end - faces forward)
+      // Top sphere part (rounded end - faces forward toward player)
       const sphereGeometry = new THREE.SphereGeometry(0.15, 8, 8, 0, Math.PI * 2, 0, Math.PI / 2);
       const sphereMesh = new THREE.Mesh(sphereGeometry, new THREE.MeshStandardMaterial({
         color: projectile.color,
@@ -139,10 +139,10 @@ export class ProjectileSystem {
         transparent: true,
         opacity: 0.9
       }));
-      sphereMesh.rotation.x = Math.PI; // Flip so rounded part faces forward
+      // No rotation - rounded part naturally faces forward (positive Z)
       dropGroup.add(sphereMesh);
       
-      // Bottom cone part (pointed end - faces backward)
+      // Bottom cone part (pointed end - faces backward away from player)
       const coneGeometry = new THREE.ConeGeometry(0.15, 0.3, 8);
       const coneMesh = new THREE.Mesh(coneGeometry, new THREE.MeshStandardMaterial({
         color: projectile.color,
@@ -151,8 +151,8 @@ export class ProjectileSystem {
         transparent: true,
         opacity: 0.9
       }));
-      coneMesh.position.z = 0.15; // Position behind the sphere
-      coneMesh.rotation.x = -Math.PI / 2; // Point backward along Z axis
+      coneMesh.position.z = -0.15; // Position behind the sphere (negative Z)
+      coneMesh.rotation.x = Math.PI / 2; // Point backward along negative Z axis
       dropGroup.add(coneMesh);
       
       // Orient the droplet to face the direction of travel
