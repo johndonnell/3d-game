@@ -306,27 +306,89 @@ export class ProjectileSystem {
     if (weaponId === 'laser-gun') {
       color = mode === 'secondary' ? 0x00ffff : 0xff0000; // Cyan for charged, red for primary
       size = mode === 'secondary' ? 0.2 : 0.1;
-    } else if (weaponId === 'machinegun') {
-      color = mode === 'secondary' ? 0xff6600 : 0xffffff; // Orange for explosive, white for primary
-      size = mode === 'secondary' ? 0.15 : 0.08;
+      
+      // Spherical flash for laser gun
+      const flashGeometry = new THREE.SphereGeometry(size, 8, 8);
+      const flashMaterial = new THREE.MeshBasicMaterial({
+        color: color,
+        transparent: true,
+        opacity: 0.8
+      });
+      const flash = new THREE.Mesh(flashGeometry, flashMaterial);
+      flash.position.copy(position);
+      this.renderSystem.addToScene(flash);
+
+      setTimeout(() => {
+        this.renderSystem.removeFromScene(flash);
+      }, 50);
     } else {
-      // Pistol default - white muzzle flash
-      color = 0xffffff;
-      size = 0.08;
+      // Star-shaped flash for pistol and machine gun
+      color = weaponId === 'machinegun' && mode === 'secondary' ? 0xff6600 : 0xffffff;
+      size = mode === 'secondary' ? 0.15 : 0.08;
+      
+      const starFlash = this.createStarFlash(color, size);
+      starFlash.position.copy(position);
+      
+      // Rotate randomly for variety
+      starFlash.rotation.z = Math.random() * Math.PI * 2;
+      
+      this.renderSystem.addToScene(starFlash);
+
+      setTimeout(() => {
+        this.renderSystem.removeFromScene(starFlash);
+      }, 50);
     }
+  }
 
-    const flashGeometry = new THREE.SphereGeometry(size, 8, 8);
-    const flashMaterial = new THREE.MeshBasicMaterial({
-      color: color,
+  private createStarFlash(color: number, size: number): THREE.Group {
+    const flashGroup = new THREE.Group();
+    
+    // Create star shape with multiple rays
+    const rayCount = 8;
+    const rayLength = size * 2;
+    const rayWidth = size * 0.3;
+    
+    for (let i = 0; i < rayCount; i++) {
+      const angle = (i / rayCount) * Math.PI * 2;
+      
+      // Create elongated diamond/ray shape
+      const rayShape = new THREE.Shape();
+      rayShape.moveTo(0, 0);
+      rayShape.lineTo(rayWidth / 2, rayLength * 0.3);
+      rayShape.lineTo(0, rayLength);
+      rayShape.lineTo(-rayWidth / 2, rayLength * 0.3);
+      rayShape.closePath();
+      
+      const rayGeometry = new THREE.ShapeGeometry(rayShape);
+      const rayMaterial = new THREE.MeshBasicMaterial({
+        color: color,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide
+      });
+      
+      const ray = new THREE.Mesh(rayGeometry, rayMaterial);
+      ray.rotation.z = angle;
+      flashGroup.add(ray);
+    }
+    
+    // Add bright center circle
+    const centerGeometry = new THREE.CircleGeometry(size * 0.5, 16);
+    const centerMaterial = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
       transparent: true,
-      opacity: 0.8
+      opacity: 1.0
     });
-    const flash = new THREE.Mesh(flashGeometry, flashMaterial);
-    flash.position.copy(position);
-    this.renderSystem.addToScene(flash);
-
-    setTimeout(() => {
-      this.renderSystem.removeFromScene(flash);
-    }, 50);
+    const center = new THREE.Mesh(centerGeometry, centerMaterial);
+    flashGroup.add(center);
+    
+    // Set render order
+    flashGroup.traverse((child) => {
+      if (child instanceof THREE.Mesh) {
+        child.renderOrder = 1000;
+      }
+    });
+    
+    return flashGroup;
   }
 }
