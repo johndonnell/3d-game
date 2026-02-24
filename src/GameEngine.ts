@@ -9,6 +9,7 @@ import { InputSystem } from './systems/InputSystem';
 import { AudioSystem } from './systems/AudioSystem';
 import { RenderSystem } from './systems/RenderSystem';
 import { ProjectileSystem } from './systems/ProjectileSystem';
+import { HUDSystem } from './systems/HUDSystem';
 import { LevelManager } from './levels/LevelManager';
 import { Entity } from './core/Entity';
 import { HealthComponent } from './components/HealthComponent';
@@ -17,7 +18,7 @@ import { WeaponComponent } from './components/WeaponComponent';
 import { CollisionComponent } from './components/CollisionComponent';
 import { WeaponModel } from './weapons/WeaponModel';
 import { WeaponFactory } from './weapons/WeaponFactory';
-import { EnemyAI, EnemyProjectile } from './enemies/EnemyAI';
+import { EnemyAI } from './enemies/EnemyAI';
 import { EnemyFactory } from './enemies/EnemyFactory';
 import { GameState, EntityType } from './types';
 
@@ -28,6 +29,7 @@ export class GameEngine {
   private audioSystem: AudioSystem;
   private renderSystem: RenderSystem;
   private projectileSystem: ProjectileSystem;
+  private hudSystem: HUDSystem;
   private levelManager: LevelManager;
   private gameState: GameState;
   private lastTime: number;
@@ -45,6 +47,7 @@ export class GameEngine {
     this.audioSystem = new AudioSystem();
     this.renderSystem = new RenderSystem();
     this.projectileSystem = new ProjectileSystem(this.entityManager, this.renderSystem);
+    this.hudSystem = new HUDSystem();
     this.levelManager = new LevelManager(this.renderSystem);
     this.gameState = GameState.MENU;
     this.lastTime = 0;
@@ -60,6 +63,7 @@ export class GameEngine {
     this.renderSystem.initialize(canvas);
     this.inputSystem.initialize(canvas);
     this.audioSystem.initialize();
+    this.hudSystem.initialize();
   }
 
   createPlayer(): void {
@@ -186,6 +190,9 @@ export class GameEngine {
       // Reset mouse delta after using it
       this.inputSystem.resetMouseDelta();
     }
+
+    // Update HUD
+    this.hudSystem.update(this.player);
 
     // Check game over condition
     this.checkGameOver();
@@ -448,5 +455,9 @@ export class GameEngine {
 
   getRenderSystem(): RenderSystem {
     return this.renderSystem;
+  }
+
+  getHUDSystem(): HUDSystem {
+    return this.hudSystem;
   }
 }
