@@ -129,15 +129,15 @@ export class GameEngine {
     // Create a laser pistol model
     this.weaponModel = new THREE.Group();
     
-    // Main pistol body (rectangular slide)
-    const slideGeometry = new THREE.BoxGeometry(0.25, 0.08, 0.05);
+    // Main pistol body (slide) - oriented along Z axis (pointing forward)
+    const slideGeometry = new THREE.BoxGeometry(0.06, 0.08, 0.25);
     const slideMaterial = new THREE.MeshStandardMaterial({ 
       color: 0x2a2a2a,
       metalness: 0.9,
       roughness: 0.2
     });
     const slide = new THREE.Mesh(slideGeometry, slideMaterial);
-    slide.position.set(0.05, 0, 0);
+    slide.position.set(0, 0, -0.05);
     this.weaponModel.add(slide);
     
     // Barrel extending from front
@@ -148,8 +148,8 @@ export class GameEngine {
       roughness: 0.1
     });
     const barrel = new THREE.Mesh(barrelGeometry, barrelMaterial);
-    barrel.rotation.z = Math.PI / 2;
-    barrel.position.set(0.21, -0.01, 0);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, -0.01, -0.21);
     this.weaponModel.add(barrel);
     
     // Grip/Handle (vertical rectangle below body)
@@ -160,29 +160,29 @@ export class GameEngine {
       roughness: 0.8
     });
     const grip = new THREE.Mesh(gripGeometry, gripMaterial);
-    grip.position.set(-0.05, -0.11, 0);
+    grip.position.set(0, -0.11, 0.05);
     this.weaponModel.add(grip);
     
     // Glowing energy strip on LEFT side
-    const glowLeftGeometry = new THREE.BoxGeometry(0.18, 0.03, 0.001);
+    const glowLeftGeometry = new THREE.BoxGeometry(0.001, 0.03, 0.18);
     const glowLeftMaterial = new THREE.MeshStandardMaterial({ 
       color: 0x00ffff,
       emissive: 0x00ffff,
       emissiveIntensity: 3
     });
     const glowLeft = new THREE.Mesh(glowLeftGeometry, glowLeftMaterial);
-    glowLeft.position.set(0.05, 0.01, 0.026);
+    glowLeft.position.set(-0.031, 0.01, -0.05);
     this.weaponModel.add(glowLeft);
     
     // Glowing energy strip on RIGHT side
-    const glowRightGeometry = new THREE.BoxGeometry(0.18, 0.03, 0.001);
+    const glowRightGeometry = new THREE.BoxGeometry(0.001, 0.03, 0.18);
     const glowRightMaterial = new THREE.MeshStandardMaterial({ 
       color: 0x00ffff,
       emissive: 0x00ffff,
       emissiveIntensity: 3
     });
     const glowRight = new THREE.Mesh(glowRightGeometry, glowRightMaterial);
-    glowRight.position.set(0.05, 0.01, -0.026);
+    glowRight.position.set(0.031, 0.01, -0.05);
     this.weaponModel.add(glowRight);
     
     // Set render order to always render on top
