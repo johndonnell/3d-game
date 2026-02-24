@@ -5,20 +5,24 @@
 import { Entity } from '../core/Entity';
 import { HealthDisplay } from '../hud/HealthDisplay';
 import { WeaponDisplay } from '../hud/WeaponDisplay';
+import { WeaponSelector } from '../hud/WeaponSelector';
 import { HUDDataExtractor } from '../hud/HUDDataExtractor';
 
 export class HUDSystem {
   private container: HTMLDivElement;
   private healthDisplay: HealthDisplay;
   private weaponDisplay: WeaponDisplay;
+  private weaponSelector: WeaponSelector;
 
   constructor() {
     this.container = this.createContainer();
     this.healthDisplay = new HealthDisplay();
     this.weaponDisplay = new WeaponDisplay();
+    this.weaponSelector = new WeaponSelector();
     
     this.container.appendChild(this.healthDisplay.getElement());
     this.container.appendChild(this.weaponDisplay.getElement());
+    this.container.appendChild(this.weaponSelector.getElement());
   }
 
   private createContainer(): HTMLDivElement {
@@ -47,6 +51,7 @@ export class HUDSystem {
 
     this.updateHealthDisplay(player);
     this.updateWeaponDisplay(player);
+    this.updateWeaponSelector(player);
   }
 
   private updateHealthDisplay(player: Entity): void {
@@ -65,9 +70,18 @@ export class HUDSystem {
     }
   }
 
+  private updateWeaponSelector(player: Entity): void {
+    const selectorData = HUDDataExtractor.extractWeaponSelectorData(player);
+    
+    if (selectorData) {
+      this.weaponSelector.update(selectorData);
+    }
+  }
+
   dispose(): void {
     this.healthDisplay.dispose();
     this.weaponDisplay.dispose();
+    this.weaponSelector.dispose();
     
     if (this.container.parentElement) {
       this.container.parentElement.removeChild(this.container);

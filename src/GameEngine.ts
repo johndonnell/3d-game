@@ -262,6 +262,17 @@ export class GameEngine {
     // Weapon firing
     const weaponComponent = this.player.getComponent<WeaponComponent>('WeaponComponent');
     if (weaponComponent) {
+      // Weapon switching
+      if (this.inputSystem.isKeyPressed('Digit1')) {
+        weaponComponent.switchWeapon(0);
+      }
+      if (this.inputSystem.isKeyPressed('Digit2')) {
+        weaponComponent.switchWeapon(1);
+      }
+      if (this.inputSystem.isKeyPressed('Digit3')) {
+        weaponComponent.switchWeapon(2);
+      }
+      
       // Primary fire (left mouse button)
       if (this.inputSystem.isKeyPressed('Mouse0')) {
         this.fireWeapon(weaponComponent, 'primary');

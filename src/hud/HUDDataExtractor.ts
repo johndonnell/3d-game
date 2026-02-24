@@ -7,6 +7,7 @@ import { HealthComponent } from '../components/HealthComponent';
 import { WeaponComponent } from '../components/WeaponComponent';
 import { HealthData } from './HealthDisplay';
 import { WeaponData } from './WeaponDisplay';
+import { WeaponSelectorData } from './WeaponSelector';
 
 export class HUDDataExtractor {
   static extractHealthData(player: Entity): HealthData | null {
@@ -40,6 +41,19 @@ export class HUDDataExtractor {
     return {
       name: currentWeapon.name,
       ammo,
+    };
+  }
+
+  static extractWeaponSelectorData(player: Entity): WeaponSelectorData | null {
+    const weaponComponent = player.getComponent<WeaponComponent>('WeaponComponent');
+    
+    if (!weaponComponent) {
+      return null;
+    }
+
+    return {
+      weapons: weaponComponent.weapons,
+      activeIndex: weaponComponent.activeWeaponIndex,
     };
   }
 }
