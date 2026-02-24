@@ -129,19 +129,19 @@ export class GameEngine {
     // Create a laser pistol model
     this.weaponModel = new THREE.Group();
     
-    // Main pistol body (slide)
-    const slideGeometry = new THREE.BoxGeometry(0.15, 0.06, 0.04);
+    // Main pistol body (rectangular slide)
+    const slideGeometry = new THREE.BoxGeometry(0.25, 0.08, 0.05);
     const slideMaterial = new THREE.MeshStandardMaterial({ 
       color: 0x2a2a2a,
       metalness: 0.9,
       roughness: 0.2
     });
     const slide = new THREE.Mesh(slideGeometry, slideMaterial);
-    slide.position.set(0, 0, 0);
+    slide.position.set(0.05, 0, 0);
     this.weaponModel.add(slide);
     
-    // Barrel
-    const barrelGeometry = new THREE.CylinderGeometry(0.008, 0.008, 0.12, 8);
+    // Barrel extending from front
+    const barrelGeometry = new THREE.CylinderGeometry(0.012, 0.012, 0.08, 8);
     const barrelMaterial = new THREE.MeshStandardMaterial({ 
       color: 0x1a1a1a,
       metalness: 1.0,
@@ -149,67 +149,41 @@ export class GameEngine {
     });
     const barrel = new THREE.Mesh(barrelGeometry, barrelMaterial);
     barrel.rotation.z = Math.PI / 2;
-    barrel.position.set(0.13, 0, 0);
+    barrel.position.set(0.21, -0.01, 0);
     this.weaponModel.add(barrel);
     
-    // Grip/Handle
-    const gripGeometry = new THREE.BoxGeometry(0.04, 0.12, 0.04);
+    // Grip/Handle (vertical rectangle below body)
+    const gripGeometry = new THREE.BoxGeometry(0.05, 0.15, 0.05);
     const gripMaterial = new THREE.MeshStandardMaterial({ 
       color: 0x1a1a1a,
       metalness: 0.3,
       roughness: 0.8
     });
     const grip = new THREE.Mesh(gripGeometry, gripMaterial);
-    grip.position.set(-0.03, -0.08, 0);
+    grip.position.set(-0.05, -0.11, 0);
     this.weaponModel.add(grip);
     
-    // Trigger guard
-    const triggerGuardGeometry = new THREE.BoxGeometry(0.03, 0.04, 0.02);
-    const triggerGuardMaterial = new THREE.MeshStandardMaterial({ 
-      color: 0x3a3a3a,
-      metalness: 0.8,
-      roughness: 0.3
-    });
-    const triggerGuard = new THREE.Mesh(triggerGuardGeometry, triggerGuardMaterial);
-    triggerGuard.position.set(0.01, -0.04, 0);
-    this.weaponModel.add(triggerGuard);
-    
-    // Energy panel - LEFT side (glowing cyan)
-    const energyPanelLeftGeometry = new THREE.BoxGeometry(0.12, 0.04, 0.002);
-    const energyPanelLeftMaterial = new THREE.MeshStandardMaterial({ 
+    // Glowing energy strip on LEFT side
+    const glowLeftGeometry = new THREE.BoxGeometry(0.18, 0.03, 0.001);
+    const glowLeftMaterial = new THREE.MeshStandardMaterial({ 
       color: 0x00ffff,
       emissive: 0x00ffff,
-      emissiveIntensity: 2,
-      metalness: 0.5,
-      roughness: 0.2
+      emissiveIntensity: 3
     });
-    const energyPanelLeft = new THREE.Mesh(energyPanelLeftGeometry, energyPanelLeftMaterial);
-    energyPanelLeft.position.set(0.02, 0.01, 0.021);
-    this.weaponModel.add(energyPanelLeft);
+    const glowLeft = new THREE.Mesh(glowLeftGeometry, glowLeftMaterial);
+    glowLeft.position.set(0.05, 0.01, 0.026);
+    this.weaponModel.add(glowLeft);
     
-    // Energy panel - RIGHT side (glowing cyan)
-    const energyPanelRightGeometry = new THREE.BoxGeometry(0.12, 0.04, 0.002);
-    const energyPanelRightMaterial = new THREE.MeshStandardMaterial({ 
+    // Glowing energy strip on RIGHT side
+    const glowRightGeometry = new THREE.BoxGeometry(0.18, 0.03, 0.001);
+    const glowRightMaterial = new THREE.MeshStandardMaterial({ 
       color: 0x00ffff,
       emissive: 0x00ffff,
-      emissiveIntensity: 2,
-      metalness: 0.5,
-      roughness: 0.2
+      emissiveIntensity: 3
     });
-    const energyPanelRight = new THREE.Mesh(energyPanelRightGeometry, energyPanelRightMaterial);
-    energyPanelRight.position.set(0.02, 0.01, -0.021);
-    this.weaponModel.add(energyPanelRight);
-    
-    // Front sight
-    const sightGeometry = new THREE.BoxGeometry(0.01, 0.015, 0.01);
-    const sightMaterial = new THREE.MeshStandardMaterial({ 
-      color: 0x4a4a4a,
-      metalness: 0.7,
-      roughness: 0.3
-    });
-    const sight = new THREE.Mesh(sightGeometry, sightMaterial);
-    sight.position.set(0.12, 0.04, 0);
-    this.weaponModel.add(sight);
+    const glowRight = new THREE.Mesh(glowRightGeometry, glowRightMaterial);
+    glowRight.position.set(0.05, 0.01, -0.026);
+    this.weaponModel.add(glowRight);
     
     // Set render order to always render on top
     this.weaponModel.traverse((child) => {
@@ -219,6 +193,9 @@ export class GameEngine {
         child.material.depthWrite = false;
       }
     });
+    
+    // Scale up the entire weapon
+    this.weaponModel.scale.set(2, 2, 2);
     
     // Add to scene (we'll position it manually each frame)
     this.renderSystem.addToScene(this.weaponModel);
