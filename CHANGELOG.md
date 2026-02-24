@@ -28,6 +28,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Two new weapons: Pistol and Machine Gun
+  - Pistol: Single shot primary fire, 3-round burst secondary fire
+  - Machine Gun: Automatic primary fire, explosive secondary fire
+- Explosive projectile system with area-of-effect damage
+  - Visual explosion effects with expanding sphere animation
+  - Damages all enemies within explosion radius
+  - Machine gun secondary fire creates 5-unit radius explosions
+- Weapon-specific projectile visuals
+  - Cylindrical bullets for pistol and machine gun
+  - Spherical projectiles for laser gun and explosives
+  - Color-coded projectiles by weapon type
 - HUD system with on-screen health and ammo display
 - Health bar with color-coded status (green/yellow/red based on health level)
 - Weapon name and ammo counter in bottom right corner
