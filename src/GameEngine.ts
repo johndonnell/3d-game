@@ -14,10 +14,10 @@ import { HealthComponent } from './components/HealthComponent';
 import { MovementComponent } from './components/MovementComponent';
 import { WeaponComponent } from './components/WeaponComponent';
 import { CollisionComponent } from './components/CollisionComponent';
-import { Weapon } from './weapons/Weapon';
 import { WeaponModel } from './weapons/WeaponModel';
+import { WeaponFactory } from './weapons/WeaponFactory';
 import { EnemyAI, ENEMY_CONFIGS, EnemyProjectile } from './enemies/EnemyAI';
-import { GameState, EntityType, AmmoType } from './types';
+import { GameState, EntityType } from './types';
 
 export class GameEngine {
   private entityManager: EntityManager;
@@ -75,7 +75,7 @@ export class GameEngine {
     this.player = this.entityManager.createEntity(EntityType.PLAYER);
     
     // Add health component
-    const health = new HealthComponent(100, 100, 0, 100);
+    const health = new HealthComponent(100, 100);
     this.player.addComponent(health);
     
     // Add movement component
@@ -91,34 +91,9 @@ export class GameEngine {
     );
     this.player.addComponent(collision);
     
-    // Create laser gun with fire modes
-    const laserGun = new Weapon(
-      'laser-gun',
-      'Laser Gun',
-      AmmoType.ENERGY,
-      25, // damage
-      3, // 3 shots per second
-      100, // projectile speed
-      {
-        type: 'single',
-        projectilesPerShot: 1,
-        spreadAngle: 0,
-        ammoPerShot: 1,
-      },
-      {
-        type: 'charged',
-        projectilesPerShot: 1,
-        spreadAngle: 0,
-        ammoPerShot: 10,
-      }
-    );
-    
-    // Create ammunition map
-    const ammunition = new Map<AmmoType, number>();
-    ammunition.set(AmmoType.ENERGY, 100);
-    
-    // Add weapon component with weapons and ammo
-    const weaponComponent = new WeaponComponent([laserGun], ammunition);
+    // Add weapon component with starting loadout
+    const loadout = WeaponFactory.createStartingLoadout();
+    const weaponComponent = new WeaponComponent(loadout.weapons, loadout.ammunition);
     this.player.addComponent(weaponComponent);
     
     // Set player position
@@ -156,7 +131,7 @@ export class GameEngine {
     const config = type === 'SOLDIER' ? ENEMY_CONFIGS.SOLDIER : ENEMY_CONFIGS.GRUNT;
     
     // Add health component
-    const health = new HealthComponent(config.health, config.health, 0, 0);
+    const health = new HealthComponent(config.health, 0);
     enemy.addComponent(health);
     
     // Create AI
