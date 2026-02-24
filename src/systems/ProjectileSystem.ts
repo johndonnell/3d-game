@@ -15,6 +15,9 @@ interface PlayerProjectile {
   velocity: THREE.Vector3;
   damage: number;
   owner: string;
+  weaponId?: string;
+  isExplosive?: boolean;
+  explosionRadius?: number;
   lifetime?: number;
   mesh?: THREE.Mesh;
   entity?: Entity;
@@ -33,10 +36,23 @@ export class ProjectileSystem {
     this.renderSystem = renderSystem;
   }
 
-  addPlayerProjectile(projectile: any, mode: 'primary' | 'secondary'): void {
-      // Add lifetime to projectile
-      projectile.lifetime = 5; // 5 seconds
-      this.createPlayerProjectileVisual(projectile, mode);
+  addPlayerProjectile(projectile: any, mode: 'primary' | 'secondary', weaponId?: string): void {
+      // Add lifetime to projectile if not present
+      if (!projectile.lifetime) {
+        projectile.lifetime = 5; // 5 seconds
+      }
+
+      // Add weapon ID
+      projectile.weaponId = weaponId;
+
+      // Mark machine gun secondary as explosive
+      if (weaponId === 'machinegun' && mode === 'secondary') {
+        projectile.isExplosive = true;
+        projectile.explosionRadius = 5;
+        projectile.damage = 50; // Higher damage for explosive
+      }
+
+      this.createPlayerProjectileVisual(projectile, mode, weaponId);
       this.playerProjectiles.push(projectile);
     }
 
@@ -50,38 +66,59 @@ export class ProjectileSystem {
     this.updateEnemyProjectiles(deltaTime, player);
   }
 
-  private createPlayerProjectileVisual(projectile: PlayerProjectile, mode: 'primary' | 'secondary'): void {
-    const projectileEntity = this.entityManager.createEntity(EntityType.PROJECTILE);
-    projectileEntity.position.copy(projectile.position);
+  private createPlayerProjectileVisual(projectile: PlayerProjectile, mode: 'primary' | 'secondary', weaponId?: string): void {
+      const projectileEntity = this.entityManager.createEntity(EntityType.PROJECTILE);
+      projectileEntity.position.copy(projectile.position);
 
-    let geometry: THREE.BufferGeometry;
-    let material: THREE.Material;
+      let geometry: THREE.BufferGeometry;
+      let material: THREE.Material;
 
-    if (mode === 'secondary') {
-      geometry = new THREE.SphereGeometry(0.5, 16, 16);
-      material = new THREE.MeshStandardMaterial({
-        color: 0x00ffff,
-        emissive: 0x00ffff,
-        emissiveIntensity: 2
-      });
-    } else {
-      geometry = new THREE.SphereGeometry(0.1, 8, 8);
-      material = new THREE.MeshStandardMaterial({
-        color: 0xff0000,
-        emissive: 0xff0000,
-        emissiveIntensity: 2
-      });
+      // Machine gun explosive (secondary)
+      if (weaponId === 'machinegun' && mode === 'secondary') {
+        geometry = new THREE.SphereGeometry(0.4, 16, 16);
+        material = new THREE.MeshStandardMaterial({
+          color: 0xff6600,
+          emissive: 0xff6600,
+          emissiveIntensity: 2
+        });
+      }
+      // Laser gun
+      else if (weaponId === 'laser-gun') {
+        if (mode === 'secondary') {
+          geometry = new THREE.SphereGeometry(0.5, 16, 16);
+          material = new THREE.MeshStandardMaterial({
+            color: 0x00ffff,
+            emissive: 0x00ffff,
+            emissiveIntensity: 2
+          });
+        } else {
+          geometry = new THREE.SphereGeometry(0.1, 8, 8);
+          material = new THREE.MeshStandardMaterial({
+            color: 0xff0000,
+            emissive: 0xff0000,
+            emissiveIntensity: 2
+          });
+        }
+      }
+      // Pistol and Machine Gun bullets
+      else {
+        geometry = new THREE.CylinderGeometry(0.05, 0.05, 0.2, 8);
+        material = new THREE.MeshStandardMaterial({
+          color: 0xffaa00,
+          metalness: 0.8,
+          roughness: 0.2
+        });
+      }
+
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.copy(projectile.position);
+      mesh.renderOrder = 1;
+
+      this.renderSystem.addToScene(mesh);
+
+      projectile.mesh = mesh;
+      projectile.entity = projectileEntity;
     }
-
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.copy(projectile.position);
-    mesh.renderOrder = 1;
-
-    this.renderSystem.addToScene(mesh);
-
-    projectile.mesh = mesh;
-    projectile.entity = projectileEntity;
-  }
 
   private createEnemyProjectileVisual(projectile: EnemyProjectile): void {
     const geometry = new THREE.SphereGeometry(0.15, 8, 8);
@@ -113,9 +150,15 @@ export class ProjectileSystem {
       // Check collision with enemies
       const hitEnemy = this.checkProjectileEnemyCollision(projectile);
       if (hitEnemy) {
-        const enemyHealth = hitEnemy.getComponent<HealthComponent>('HealthComponent');
-        if (enemyHealth) {
-          enemyHealth.takeDamage(projectile.damage);
+        // Handle explosive projectiles
+        if (projectile.isExplosive && projectile.explosionRadius) {
+          this.createExplosion(projectile.position, projectile.explosionRadius, projectile.damage);
+        } else {
+          // Normal projectile - damage single enemy
+          const enemyHealth = hitEnemy.getComponent<HealthComponent>('HealthComponent');
+          if (enemyHealth) {
+            enemyHealth.takeDamage(projectile.damage);
+          }
         }
 
         this.removePlayerProjectile(i);
@@ -126,7 +169,55 @@ export class ProjectileSystem {
       projectile.lifetime -= deltaTime;
 
       if (projectile.lifetime <= 0) {
+        // Handle explosive projectiles that expire
+        if (projectile.isExplosive && projectile.explosionRadius) {
+          this.createExplosion(projectile.position, projectile.explosionRadius, projectile.damage);
+        }
+        
         this.removePlayerProjectile(i);
+      }
+    }
+  }
+
+  private createExplosion(position: THREE.Vector3, radius: number, damage: number): void {
+    // Create visual explosion effect
+    const explosionGeometry = new THREE.SphereGeometry(radius, 16, 16);
+    const explosionMaterial = new THREE.MeshBasicMaterial({
+      color: 0xff6600,
+      transparent: true,
+      opacity: 0.6
+    });
+    const explosionMesh = new THREE.Mesh(explosionGeometry, explosionMaterial);
+    explosionMesh.position.copy(position);
+    this.renderSystem.addToScene(explosionMesh);
+
+    // Animate explosion (expand and fade)
+    let scale = 0.1;
+    const animateExplosion = () => {
+      scale += 0.15;
+      explosionMesh.scale.setScalar(scale);
+      explosionMaterial.opacity = Math.max(0, 0.6 - scale * 0.3);
+
+      if (scale < 2) {
+        requestAnimationFrame(animateExplosion);
+      } else {
+        this.renderSystem.removeFromScene(explosionMesh);
+      }
+    };
+    animateExplosion();
+
+    // Damage all enemies within explosion radius
+    const enemies = this.entityManager.getEntitiesByType(EntityType.ENEMY);
+    for (const enemy of enemies) {
+      if (!enemy.active) continue;
+
+      const distance = position.distanceTo(enemy.position);
+      if (distance <= radius) {
+        const enemyHealth = enemy.getComponent<HealthComponent>('HealthComponent');
+        if (enemyHealth) {
+          // Apply full damage within explosion radius
+          enemyHealth.takeDamage(damage);
+        }
       }
     }
   }

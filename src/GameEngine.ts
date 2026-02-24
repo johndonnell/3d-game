@@ -401,6 +401,10 @@ export class GameEngine {
       const barrelTipOffset = direction.clone().multiplyScalar(this.weaponModel.getBarrelTipOffset());
       firePosition.add(barrelTipOffset);
 
+      // Get current weapon ID
+      const currentWeapon = weaponComponent.getActiveWeapon();
+      const weaponId = currentWeapon ? currentWeapon.id : undefined;
+
       // Fire the weapon
       const projectiles = mode === 'primary' 
         ? weaponComponent.firePrimary(firePosition, direction, this.player.id)
@@ -409,7 +413,7 @@ export class GameEngine {
       if (projectiles) {
         // Add projectiles to projectile system
         for (const projectile of projectiles) {
-          this.projectileSystem.addPlayerProjectile(projectile, mode);
+          this.projectileSystem.addPlayerProjectile(projectile, mode, weaponId);
         }
 
         // Add muzzle flash effect
