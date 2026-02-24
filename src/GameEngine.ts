@@ -123,6 +123,46 @@ export class GameEngine {
     
     // Create weapon model
     this.createWeaponModel();
+    
+    // Spawn enemies from level data
+    this.spawnEnemies();
+  }
+
+  private spawnEnemies(): void {
+    const level = this.levelManager.getCurrentLevel();
+    if (!level) return;
+
+    // Spawn enemies from level data
+    for (const enemyData of level.enemies) {
+      this.createEnemy(enemyData.position);
+    }
+  }
+
+  private createEnemy(position: THREE.Vector3): Entity {
+    // Create enemy entity
+    const enemy = this.entityManager.createEntity(EntityType.ENEMY);
+    enemy.position.copy(position);
+    
+    // Add health component
+    const health = new HealthComponent(50, 50, 0, 0);
+    enemy.addComponent(health);
+    
+    // Create visual representation
+    const enemyGeometry = new THREE.BoxGeometry(1, 2, 1);
+    const enemyMaterial = new THREE.MeshStandardMaterial({ 
+      color: 0xff0000,
+      metalness: 0.3,
+      roughness: 0.7
+    });
+    const enemyMesh = new THREE.Mesh(enemyGeometry, enemyMaterial);
+    enemyMesh.position.copy(position);
+    enemyMesh.position.y += 1; // Center at position
+    this.renderSystem.addToScene(enemyMesh);
+    
+    // Store mesh reference on entity for updates
+    (enemy as any).mesh = enemyMesh;
+    
+    return enemy;
   }
 
   private createWeaponModel(): void {
@@ -504,6 +544,31 @@ export class GameEngine {
         projectile.mesh.position.copy(projectile.position);
       }
       
+      // Check collision with enemies
+      const hitEnemy = this.checkProjectileEnemyCollision(projectile);
+      if (hitEnemy) {
+        // Damage enemy
+        const enemyHealth = hitEnemy.getComponent<HealthComponent>('HealthComponent');
+        if (enemyHealth) {
+          enemyHealth.takeDamage(projectile.damage);
+          
+          // Check if enemy died
+          if (enemyHealth.health <= 0) {
+            this.destroyEnemy(hitEnemy);
+          }
+        }
+        
+        // Remove projectile
+        if (projectile.mesh) {
+          this.renderSystem.removeFromScene(projectile.mesh);
+        }
+        if (projectile.entity) {
+          this.entityManager.destroyEntity(projectile.entity.id);
+        }
+        this.activeProjectiles.splice(i, 1);
+        continue;
+      }
+      
       // Update lifetime
       projectile.lifetime -= deltaTime;
       
@@ -518,6 +583,35 @@ export class GameEngine {
         this.activeProjectiles.splice(i, 1);
       }
     }
+  }
+
+  private checkProjectileEnemyCollision(projectile: any): Entity | null {
+    const enemies = this.entityManager.getEntitiesByType(EntityType.ENEMY);
+    
+    for (const enemy of enemies) {
+      if (!enemy.active) continue;
+      
+      // Simple distance check (sphere collision)
+      const distance = projectile.position.distanceTo(enemy.position);
+      const collisionRadius = 1.0; // Enemy size
+      
+      if (distance < collisionRadius) {
+        return enemy;
+      }
+    }
+    
+    return null;
+  }
+
+  private destroyEnemy(enemy: Entity): void {
+    // Remove visual mesh
+    if ((enemy as any).mesh) {
+      this.renderSystem.removeFromScene((enemy as any).mesh);
+    }
+    
+    // Deactivate entity
+    enemy.active = false;
+    this.entityManager.destroyEntity(enemy.id);
   }
 
   render(): void {
