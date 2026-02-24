@@ -9,7 +9,7 @@ import { EnemyType, PowerupType } from '../types';
 export function createLevel1(): Level {
   const level = new Level('level1', 'Facility Complex', {
     type: 'eliminate_all',
-    target: 30,
+    target: 130,
     current: 0,
   });
 
@@ -217,51 +217,91 @@ export function createLevel1(): Level {
     type: 'player',
   });
 
-  // ENEMIES (30 total) - 3-4 per room
-  // Central Hub
+  // ENEMIES (130 total) - Original 30 + 100 additional grunts
+  // Central Hub (player spawn - keep original 3)
   level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(6, 1, 6), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
   level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(-6, 1, 6), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
   level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(0, 1, -6), rotation: new THREE.Euler(0, Math.PI, 0), patrolPoints: [] });
 
-  // North Room
+  // North Room (original 3 + 12 grunts = 15 total)
   level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(0, 1, -40), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
   level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(6, 1, -36), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
   level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(-6, 1, -44), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  for (let i = 0; i < 12; i++) {
+    const x = -8 + (i % 4) * 5;
+    const z = -48 + Math.floor(i / 4) * 5;
+    level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(x, 1, z), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  }
 
-  // Northeast Room
+  // Northeast Room (original 3 + 13 grunts = 16 total)
   level.enemies.push({ type: EnemyType.HEAVY, position: new THREE.Vector3(40, 1, -40), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
   level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(36, 1, -36), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
   level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(44, 1, -44), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  for (let i = 0; i < 13; i++) {
+    const x = 32 + (i % 4) * 5;
+    const z = -48 + Math.floor(i / 4) * 5;
+    level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(x, 1, z), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  }
 
-  // Northwest Room
+  // Northwest Room (original 3 + 12 grunts = 15 total)
   level.enemies.push({ type: EnemyType.HEAVY, position: new THREE.Vector3(-40, 1, -40), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
   level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(-36, 1, -36), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
   level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(-44, 1, -44), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  for (let i = 0; i < 12; i++) {
+    const x = -48 + (i % 4) * 5;
+    const z = -48 + Math.floor(i / 4) * 5;
+    level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(x, 1, z), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  }
 
-  // East Room
+  // East Room (original 3 + 12 grunts = 15 total)
   level.enemies.push({ type: EnemyType.HEAVY, position: new THREE.Vector3(40, 1, 0), rotation: new THREE.Euler(0, Math.PI, 0), patrolPoints: [] });
   level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(36, 1, 4), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
   level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(44, 1, -4), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  for (let i = 0; i < 12; i++) {
+    const x = 32 + (i % 4) * 5;
+    const z = -8 + Math.floor(i / 4) * 5;
+    level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(x, 1, z), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  }
 
-  // West Room
+  // West Room (original 3 + 13 grunts = 16 total)
   level.enemies.push({ type: EnemyType.HEAVY, position: new THREE.Vector3(-40, 1, 0), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
   level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(-36, 1, 4), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
   level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(-44, 1, -4), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  for (let i = 0; i < 13; i++) {
+    const x = -48 + (i % 4) * 5;
+    const z = -8 + Math.floor(i / 4) * 5;
+    level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(x, 1, z), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  }
 
-  // South Room
+  // South Room (original 3 + 12 grunts = 15 total)
   level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(0, 1, 40), rotation: new THREE.Euler(0, Math.PI, 0), patrolPoints: [] });
   level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(6, 1, 36), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
   level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(-6, 1, 44), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  for (let i = 0; i < 12; i++) {
+    const x = -8 + (i % 4) * 5;
+    const z = 32 + Math.floor(i / 4) * 5;
+    level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(x, 1, z), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  }
 
-  // Southeast Room
+  // Southeast Room (original 3 + 13 grunts = 16 total)
   level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(40, 1, 40), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
   level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(36, 1, 36), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
   level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(44, 1, 44), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  for (let i = 0; i < 13; i++) {
+    const x = 32 + (i % 4) * 5;
+    const z = 32 + Math.floor(i / 4) * 5;
+    level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(x, 1, z), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  }
 
-  // Southwest Room
+  // Southwest Room (original 3 + 13 grunts = 16 total)
   level.enemies.push({ type: EnemyType.SOLDIER, position: new THREE.Vector3(-40, 1, 40), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
   level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(-36, 1, 36), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
   level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(-44, 1, 44), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  for (let i = 0; i < 13; i++) {
+    const x = -48 + (i % 4) * 5;
+    const z = 32 + Math.floor(i / 4) * 5;
+    level.enemies.push({ type: EnemyType.GRUNT, position: new THREE.Vector3(x, 1, z), rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
+  }
 
   // Powerups
   level.powerups.push({ type: PowerupType.HEALTH, position: new THREE.Vector3(0, 1, -40), respawnTime: null });
