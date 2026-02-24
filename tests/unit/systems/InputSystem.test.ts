@@ -103,9 +103,9 @@ describe('InputSystem', () => {
       expect(inputSystem.mouseDelta.x).toBe(0.1); // Original unchanged
     });
 
-    it('should reset mouse delta on update', () => {
+    it('should reset mouse delta on resetMouseDelta', () => {
       inputSystem.mouseDelta.set(0.1, 0.2);
-      inputSystem.update();
+      inputSystem.resetMouseDelta();
       
       expect(inputSystem.mouseDelta.x).toBe(0);
       expect(inputSystem.mouseDelta.y).toBe(0);
