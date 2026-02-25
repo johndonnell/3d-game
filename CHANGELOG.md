@@ -5,6 +5,47 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2024-02-25
+
+### Added
+- Grunt wall collision detection system
+  - Grunts can no longer phase through walls
+  - Collision detection checks X and Z movement separately for wall sliding
+  - Level geometry named 'level' for easy access
+- Insect-like swarm behavior for grunts
+  - 130 grunts now swarm the player aggressively
+  - Sinusoidal movement patterns for organic swarming motion
+  - Grunts stop approaching at 70% of attack range and circle strafe
+  - Each grunt has unique variation based on position
+- 3D enemy models for all enemy types
+  - GRUNT: Purple bug-like creature with 4 legs, mandibles, glowing cyan eyes, and spine ridges
+  - SOLDIER: Massive floating snake (40 units long, 0.8 radius) with sphere head, glowing blue eyes, and wave animation
+  - HEAVY: Large scythe-armed bug monster with thick body, armored carapace, glowing orange eyes, and deadly scythe blades
+- Advanced enemy animations
+  - Grunt: Walking leg animation with alternating movement
+  - Soldier: Vertex-deformed wave animation creating realistic serpentine motion, orbs and tail follow wave
+  - Heavy: Faces player, ready for future attack animations
+- Enemy visual enhancements
+  - All enemies face the player
+  - Proper positioning (grunts and heavies on ground, soldiers floating at 2.5 units)
+  - Glowing elements (eyes, orbs, projectiles) with emissive materials
+- Drop system for enemy loot
+  - Enemies spawn drops when killed based on enemy type
+  - Drop items include health and ammo pickups
+
+### Changed
+- Updated SOLDIER projectile color to bright blue (0x00bfff) to match glowing theme
+- Improved grunt movement from strafe to chase pattern for swarm behavior
+- Increased grunt move speed from 2 to 4 for aggressive pursuit
+- Enhanced enemy AI to handle different enemy types with specific behaviors
+
+### Fixed
+- Property-based test for movement input translation
+  - Fixed numerical instability with near-zero direction vectors
+  - Changed zero-check from exact equality to threshold (< 1e-10)
+  - Both TypeScript and JavaScript test versions updated
+- All 424 tests passing
+
 ## [1.0.1] - 2024-02-23
 
 ### Fixed

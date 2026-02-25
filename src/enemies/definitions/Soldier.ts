@@ -1,5 +1,5 @@
 /**
- * Soldier - Tougher enemy that circles around spawn point
+ * Soldier - Floating snake-like enemy that shoots bright blue glowing balls
  */
 
 import { EnemyConfig } from '../EnemyConfig';
@@ -11,6 +11,6 @@ export const SOLDIER_CONFIG: EnemyConfig = {
   attackRange: 20,
   attackCooldown: 1.5,
   projectileSpeed: 15,
-  projectileColor: 0xff0000, // Red
+  projectileColor: 0x00bfff, // Bright blue
   movementPattern: 'circle'
 };

@@ -223,15 +223,17 @@ export class ProjectileSystem {
       }
 
       // Update lifetime
-      projectile.lifetime -= deltaTime;
+      if (projectile.lifetime !== undefined) {
+        projectile.lifetime -= deltaTime;
 
-      if (projectile.lifetime <= 0) {
-        // Handle explosive projectiles that expire
-        if (projectile.isExplosive && projectile.explosionRadius) {
-          this.createExplosion(projectile.position, projectile.explosionRadius, projectile.damage);
+        if (projectile.lifetime <= 0) {
+          // Handle explosive projectiles that expire
+          if (projectile.isExplosive && projectile.explosionRadius) {
+            this.createExplosion(projectile.position, projectile.explosionRadius, projectile.damage);
+          }
+          
+          this.removePlayerProjectile(i);
         }
-        
-        this.removePlayerProjectile(i);
       }
     }
   }

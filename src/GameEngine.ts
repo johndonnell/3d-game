@@ -22,6 +22,7 @@ import { WeaponFactory } from './weapons/WeaponFactory';
 import { EnemyAI } from './enemies/EnemyAI';
 import { EnemyFactory } from './enemies/EnemyFactory';
 import { GameState, EntityType } from './types';
+import { PathfindingSystem } from './wallcrawling/PathfindingSystem';
 
 export class GameEngine {
   private entityManager: EntityManager;
@@ -33,6 +34,7 @@ export class GameEngine {
   private hudSystem: HUDSystem;
   private dropSystem: DropSystem;
   private levelManager: LevelManager;
+  private pathfindingSystem: PathfindingSystem | null;
   private gameState: GameState;
   private lastTime: number;
   private animationFrameId: number | null;
@@ -41,6 +43,7 @@ export class GameEngine {
   private cameraPitch: number;
   private weaponModel: WeaponModel | null;
   private enemyAIs: EnemyAI[];
+  private lastPlayerPosition: THREE.Vector3;
 
   constructor() {
     this.entityManager = new EntityManager();
@@ -52,6 +55,7 @@ export class GameEngine {
     this.hudSystem = new HUDSystem();
     this.dropSystem = new DropSystem(this.renderSystem);
     this.levelManager = new LevelManager(this.renderSystem);
+    this.pathfindingSystem = null;
     this.gameState = GameState.MENU;
     this.lastTime = 0;
     this.animationFrameId = null;
@@ -60,6 +64,7 @@ export class GameEngine {
     this.cameraPitch = 0;
     this.weaponModel = null;
     this.enemyAIs = [];
+    this.lastPlayerPosition = new THREE.Vector3();
   }
 
   async initialize(canvas: HTMLCanvasElement): Promise<void> {
@@ -125,6 +130,13 @@ export class GameEngine {
     const level = this.levelManager.getCurrentLevel();
     if (!level) return;
 
+    // Initialize pathfinding system
+    this.pathfindingSystem = new PathfindingSystem(this.renderSystem.scene);
+    this.pathfindingSystem.buildSurfaceGraph();
+
+    // Store player reference in scene for pathfinding
+    this.renderSystem.scene.userData.player = this.player;
+
     // Spawn enemies from level data
     for (const enemyData of level.enemies) {
       const { entity, ai, mesh } = EnemyFactory.createEnemy(
@@ -137,8 +149,21 @@ export class GameEngine {
       (entity as any).mesh = mesh;
       this.renderSystem.addToScene(mesh);
 
+      // Initialize wall-crawling for the AI
+      ai.initializeWallCrawling(this.renderSystem.scene, this.pathfindingSystem);
+
+      // Request initial path to player
+      if (this.player) {
+        ai.requestPathToPlayer(this.player.position);
+      }
+
       // Store AI
       this.enemyAIs.push(ai);
+    }
+
+    // Store initial player position
+    if (this.player) {
+      this.lastPlayerPosition.copy(this.player.position);
     }
   }
 
@@ -175,6 +200,21 @@ export class GameEngine {
     // Handle player input
     if (this.player) {
       this.handlePlayerInput(deltaTime);
+    }
+
+    // Process pathfinding queue
+    if (this.pathfindingSystem && this.player) {
+      this.pathfindingSystem.processPathQueue(this.player.position);
+      
+      // Check if player moved significantly and trigger path recalculation
+      const playerMovement = this.player.position.distanceTo(this.lastPlayerPosition);
+      if (playerMovement > 5.0) {
+        this.lastPlayerPosition.copy(this.player.position);
+        // Request new paths for all grunts
+        for (const ai of this.enemyAIs) {
+          ai.requestPathToPlayer(this.player.position);
+        }
+      }
     }
 
     // Update enemy AI
@@ -480,7 +520,8 @@ export class GameEngine {
         // Update enemy mesh position
         if ((ai.entity as any).mesh) {
           (ai.entity as any).mesh.position.copy(ai.entity.position);
-          // Grunts stay on ground (low creatures), others elevated
+          
+          // Different positioning and animations for each enemy type
           if (ai.enemyType === 'GRUNT') {
             (ai.entity as any).mesh.position.y = 0;
             
@@ -518,7 +559,107 @@ export class GameEngine {
                 backLegLeft.rotation.x = -swing;
               }
             }
+          } else if (ai.enemyType === 'SOLDIER') {
+            // Floating snake - hover above ground with wave animation
+            const mesh = (ai.entity as any).mesh;
+            if (mesh.animationTime === undefined) {
+              mesh.animationTime = 0;
+            }
+            mesh.animationTime += deltaTime * 2;
+            
+            // Float up and down
+            (ai.entity as any).mesh.position.y = 2.5 + Math.sin(mesh.animationTime * 0.8) * 0.3;
+            
+            // Make snake face the player
+            const directionToPlayer = new THREE.Vector3();
+            directionToPlayer.subVectors(this.player.position, ai.entity.position);
+            directionToPlayer.y = 0;
+            
+            if (directionToPlayer.length() > 0) {
+              const angle = Math.atan2(directionToPlayer.x, directionToPlayer.z);
+              (ai.entity as any).mesh.rotation.y = angle;
+            }
+            
+            // Animate the cylinder body with wave motion
+            const body = mesh.getObjectByName('snakeBody');
+            if (body && body.geometry) {
+              const positions = body.geometry.attributes.position;
+              const originalPositions = body.geometry.userData.originalPositions;
+              
+              // Store original positions on first run
+              if (!originalPositions) {
+                body.geometry.userData.originalPositions = new Float32Array(positions.array);
+              }
+              
+              // Apply wave deformation to vertices
+              const vertexCount = positions.count;
+              for (let i = 0; i < vertexCount; i++) {
+                const x = originalPositions ? originalPositions[i * 3] : positions.getX(i);
+                const y = originalPositions ? originalPositions[i * 3 + 1] : positions.getY(i);
+                const z = originalPositions ? originalPositions[i * 3 + 2] : positions.getZ(i);
+                
+                // Create wave along the length (z-axis after rotation)
+                // Multiple waves for complex motion
+                const wave1 = Math.sin(mesh.animationTime * 1.5 + z * 0.15) * 1.5;
+                const wave2 = Math.sin(mesh.animationTime * 1.0 + z * 0.1) * 0.8;
+                
+                // Apply horizontal displacement (x-axis)
+                const newX = x + wave1 + wave2;
+                
+                // Slight vertical wave
+                const verticalWave = Math.sin(mesh.animationTime * 1.2 + z * 0.12) * 0.3;
+                const newY = y + verticalWave;
+                
+                positions.setXYZ(i, newX, newY, z);
+              }
+              
+              positions.needsUpdate = true;
+              body.geometry.computeVertexNormals();
+            }
+            
+            // Animate orbs to follow the wave
+            for (let i = 0; i < 8; i++) {
+              const orb = mesh.getObjectByName(`orb${i}`);
+              if (orb) {
+                const zPos = -5 - (i * 4);
+                const wave1 = Math.sin(mesh.animationTime * 1.5 + zPos * 0.15) * 1.5;
+                const wave2 = Math.sin(mesh.animationTime * 1.0 + zPos * 0.1) * 0.8;
+                orb.position.x = wave1 + wave2;
+                
+                const verticalWave = Math.sin(mesh.animationTime * 1.2 + zPos * 0.12) * 0.3;
+                orb.position.y = 0.8 + verticalWave;
+              }
+            }
+            
+            // Animate tail to follow the wave
+            const tail = mesh.getObjectByName('snakeTail');
+            if (tail) {
+              const zPos = -41;
+              const wave1 = Math.sin(mesh.animationTime * 1.5 + zPos * 0.15) * 1.5;
+              const wave2 = Math.sin(mesh.animationTime * 1.0 + zPos * 0.1) * 0.8;
+              tail.position.x = wave1 + wave2;
+              
+              const verticalWave = Math.sin(mesh.animationTime * 1.2 + zPos * 0.12) * 0.3;
+              tail.position.y = verticalWave;
+              
+              // Rotate tail to follow direction
+              tail.rotation.z = (wave1 + wave2) * 0.15;
+            }
+          } else if (ai.enemyType === 'HEAVY') {
+            // Large bug stays on ground
+            (ai.entity as any).mesh.position.y = 0;
+            
+            // Make heavy face the player
+            const directionToPlayer = new THREE.Vector3();
+            directionToPlayer.subVectors(this.player.position, ai.entity.position);
+            directionToPlayer.y = 0;
+            
+            if (directionToPlayer.length() > 0) {
+              const angle = Math.atan2(directionToPlayer.x, directionToPlayer.z);
+              (ai.entity as any).mesh.rotation.y = angle + Math.PI;
+            }
           } else {
+            // Default positioning for other enemy types
             (ai.entity as any).mesh.position.y += 1;
           }
         }

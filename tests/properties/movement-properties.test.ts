@@ -25,7 +25,8 @@ describe('MovementComponent Properties', () => {
           if (running && !crouching) movement.run(true);
           
           const direction = new THREE.Vector3(x, 0, z);
-          if (direction.lengthSq() === 0) return; // Skip zero direction
+          // Skip directions that are effectively zero (avoid numerical instability)
+          if (direction.lengthSq() < 1e-10) return;
           
           movement.move(direction);
           

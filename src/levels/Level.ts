@@ -40,18 +40,19 @@ export class Level {
   objective: LevelObjective;
 
   constructor(
-    id: string,
-    name: string,
-    objective: LevelObjective
-  ) {
-    this.id = id;
-    this.name = name;
-    this.geometry = new THREE.Group();
-    this.spawnPoints = [];
-    this.enemies = [];
-    this.powerups = [];
-    this.objective = objective;
-  }
+      id: string,
+      name: string,
+      objective: LevelObjective
+    ) {
+      this.id = id;
+      this.name = name;
+      this.geometry = new THREE.Group();
+      this.geometry.name = 'level'; // Name the geometry group for easy access
+      this.spawnPoints = [];
+      this.enemies = [];
+      this.powerups = [];
+      this.objective = objective;
+    }
 
   initialize(scene: THREE.Scene): void {
     scene.add(this.geometry);
