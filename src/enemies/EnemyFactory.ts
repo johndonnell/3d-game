@@ -170,7 +170,7 @@ export class EnemyFactory {
   }
 
   private static createSoldierModel(): THREE.Group {
-    // Floating snake-like monster - single long cylinder with sphere head
+    // Floating snake-like monster - VERY long cylinder (500 units) with sphere head at front
     const soldierGroup = new THREE.Group();
     
     const bodyMaterial = new THREE.MeshStandardMaterial({
@@ -185,53 +185,63 @@ export class EnemyFactory {
       emissiveIntensity: 3
     });
     
-    // Create a long thick cylinder body
-    const bodyLength = 40; // Very long snake
+    // Create a VERY VERY long thick cylinder body (500 units!)
+    const bodyLength = 500; // 10x longer
     const bodyRadius = 0.8; // Thick body
-    const bodyGeometry = new THREE.CylinderGeometry(bodyRadius, bodyRadius * 0.6, bodyLength, 32, 60, false);
+    const bodyGeometry = new THREE.CylinderGeometry(
+      bodyRadius,        // radiusTop (at head)
+      bodyRadius * 0.3,  // radiusBottom (tapered tail)
+      bodyLength,        // height
+      32,                // radialSegments
+      200,               // heightSegments (many for smooth wave deformation)
+      false
+    );
     
-    // Make the geometry animatable by setting up vertex groups
+    // Make the geometry animatable
     const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
     body.rotation.x = Math.PI / 2; // Rotate to align along Z axis
-    body.position.set(0, 0, -bodyLength / 2);
+    // Position so it extends BACKWARD from z=-1 to z=-501
+    body.position.set(0, 0, -1 - bodyLength / 2);
     body.name = 'snakeBody';
     soldierGroup.add(body);
     
-    // Head (sphere)
+    // Head (sphere) at the FRONT - will be animated to follow the body
     const headGeometry = new THREE.SphereGeometry(0.9, 16, 16);
     const head = new THREE.Mesh(headGeometry, bodyMaterial);
-    head.scale.set(1, 0.9, 1.3); // Slightly elongated
-    head.position.set(0, 0, 0.5);
+    head.position.set(0, 0, -1); // Start at front of body
     head.name = 'snakeHead';
     soldierGroup.add(head);
     
-    // Eyes (bright blue glowing)
+    // Eyes (bright blue glowing) on the head
     const eyeGeometry = new THREE.SphereGeometry(0.15, 8, 8);
     
     const eyeLeft = new THREE.Mesh(eyeGeometry, glowMaterial);
-    eyeLeft.position.set(-0.35, 0.25, 1);
+    eyeLeft.position.set(-0.35, 0.25, 0.5); // Relative to head
+    eyeLeft.name = 'eyeLeft';
     soldierGroup.add(eyeLeft);
     
     const eyeRight = new THREE.Mesh(eyeGeometry, glowMaterial);
-    eyeRight.position.set(0.35, 0.25, 1);
+    eyeRight.position.set(0.35, 0.25, 0.5); // Relative to head
+    eyeRight.name = 'eyeRight';
     soldierGroup.add(eyeRight);
     
-    // Glowing orbs along body for visual interest
-    const orbCount = 8;
+    // Glowing orbs along body (positioned along the length)
+    const orbCount = 50; // More orbs for the very long body
     for (let i = 0; i < orbCount; i++) {
       const orbGeometry = new THREE.SphereGeometry(0.15, 8, 8);
       const orb = new THREE.Mesh(orbGeometry, glowMaterial);
-      const zPos = -5 - (i * 4);
+      // Distribute orbs along the body length
+      const zPos = -5 - (i * 10);
       orb.position.set(0, 0.8, zPos);
       orb.name = `orb${i}`;
       soldierGroup.add(orb);
     }
     
-    // Tail tip (glowing cone)
-    const tailGeometry = new THREE.ConeGeometry(0.5, 2, 8);
+    // Tail tip (glowing cone) at the very end
+    const tailGeometry = new THREE.ConeGeometry(0.3, 2, 8);
     const tail = new THREE.Mesh(tailGeometry, glowMaterial);
     tail.rotation.x = -Math.PI / 2;
-    tail.position.set(0, 0, -bodyLength - 1);
+    tail.position.set(0, 0, -502); // At the end of the body
     tail.name = 'snakeTail';
     soldierGroup.add(tail);
     

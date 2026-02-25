@@ -580,6 +580,34 @@ export class GameEngine {
               (ai.entity as any).mesh.rotation.y = angle;
             }
             
+            // Calculate wave at the front of the body (where head attaches)
+            const headAttachZ = -1; // Head attaches at front of body
+            const headWave1 = Math.sin(mesh.animationTime * 1.5 + headAttachZ * 0.02) * 1.5;
+            const headWave2 = Math.sin(mesh.animationTime * 1.0 + headAttachZ * 0.015) * 0.8;
+            const headWaveX = headWave1 + headWave2;
+            const headWaveY = Math.sin(mesh.animationTime * 1.2 + headAttachZ * 0.018) * 0.3;
+            
+            // Move head to follow the wave at attachment point
+            const head = mesh.getObjectByName('snakeHead');
+            if (head) {
+              head.position.x = headWaveX;
+              head.position.y = headWaveY;
+              head.position.z = headAttachZ;
+            }
+            
+            // Move eyes to follow the head
+            const eyeLeft = mesh.getObjectByName('eyeLeft');
+            const eyeRight = mesh.getObjectByName('eyeRight');
+            if (eyeLeft && eyeRight) {
+              eyeLeft.position.x = headWaveX - 0.35;
+              eyeLeft.position.y = headWaveY + 0.25;
+              eyeLeft.position.z = headAttachZ + 0.9;
+              
+              eyeRight.position.x = headWaveX + 0.35;
+              eyeRight.position.y = headWaveY + 0.25;
+              eyeRight.position.z = headAttachZ + 0.9;
+            }
+            
             // Animate the cylinder body with wave motion
             const body = mesh.getObjectByName('snakeBody');
             if (body && body.geometry) {
@@ -599,15 +627,15 @@ export class GameEngine {
                 const z = originalPositions ? originalPositions[i * 3 + 2] : positions.getZ(i);
                 
                 // Create wave along the length (z-axis after rotation)
-                // Multiple waves for complex motion
-                const wave1 = Math.sin(mesh.animationTime * 1.5 + z * 0.15) * 1.5;
-                const wave2 = Math.sin(mesh.animationTime * 1.0 + z * 0.1) * 0.8;
+                // Body extends from z=-1 to z=-501
+                const wave1 = Math.sin(mesh.animationTime * 1.5 + z * 0.02) * 1.5;
+                const wave2 = Math.sin(mesh.animationTime * 1.0 + z * 0.015) * 0.8;
                 
                 // Apply horizontal displacement (x-axis)
                 const newX = x + wave1 + wave2;
                 
                 // Slight vertical wave
-                const verticalWave = Math.sin(mesh.animationTime * 1.2 + z * 0.12) * 0.3;
+                const verticalWave = Math.sin(mesh.animationTime * 1.2 + z * 0.018) * 0.3;
                 const newY = y + verticalWave;
                 
                 positions.setXYZ(i, newX, newY, z);
@@ -617,16 +645,16 @@ export class GameEngine {
               body.geometry.computeVertexNormals();
             }
             
-            // Animate orbs to follow the wave
-            for (let i = 0; i < 8; i++) {
+            // Animate orbs to follow the wave (50 orbs now)
+            for (let i = 0; i < 50; i++) {
               const orb = mesh.getObjectByName(`orb${i}`);
               if (orb) {
-                const zPos = -5 - (i * 4);
-                const wave1 = Math.sin(mesh.animationTime * 1.5 + zPos * 0.15) * 1.5;
-                const wave2 = Math.sin(mesh.animationTime * 1.0 + zPos * 0.1) * 0.8;
+                const zPos = -5 - (i * 10);
+                const wave1 = Math.sin(mesh.animationTime * 1.5 + zPos * 0.02) * 1.5;
+                const wave2 = Math.sin(mesh.animationTime * 1.0 + zPos * 0.015) * 0.8;
                 orb.position.x = wave1 + wave2;
                 
-                const verticalWave = Math.sin(mesh.animationTime * 1.2 + zPos * 0.12) * 0.3;
+                const verticalWave = Math.sin(mesh.animationTime * 1.2 + zPos * 0.018) * 0.3;
                 orb.position.y = 0.8 + verticalWave;
               }
             }
@@ -634,12 +662,12 @@ export class GameEngine {
             // Animate tail to follow the wave
             const tail = mesh.getObjectByName('snakeTail');
             if (tail) {
-              const zPos = -41;
-              const wave1 = Math.sin(mesh.animationTime * 1.5 + zPos * 0.15) * 1.5;
-              const wave2 = Math.sin(mesh.animationTime * 1.0 + zPos * 0.1) * 0.8;
+              const zPos = -502;
+              const wave1 = Math.sin(mesh.animationTime * 1.5 + zPos * 0.02) * 1.5;
+              const wave2 = Math.sin(mesh.animationTime * 1.0 + zPos * 0.015) * 0.8;
               tail.position.x = wave1 + wave2;
               
-              const verticalWave = Math.sin(mesh.animationTime * 1.2 + zPos * 0.12) * 0.3;
+              const verticalWave = Math.sin(mesh.animationTime * 1.2 + zPos * 0.018) * 0.3;
               tail.position.y = verticalWave;
               
               // Rotate tail to follow direction

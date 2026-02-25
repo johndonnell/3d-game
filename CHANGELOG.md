@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2024-02-25
+
+### Changed
+- Massively improved SOLDIER (floating snake) enemy model
+  - Increased body length from 50 to 500 units (10x longer)
+  - Head now follows wave animation and stays attached to cylinder front
+  - Eyes follow head movement maintaining proper attachment
+  - 50 glowing orbs distributed along entire 500-unit length
+  - Wave frequency adjusted for longer body (0.02, 0.015, 0.018)
+  - 200 height segments for smooth wave deformation
+  - All parts use synchronized wave calculations for seamless motion
+
+### Fixed
+- Head no longer appears disconnected from body during wave animation
+- Eyes stay properly positioned relative to moving head
+
 ## [1.1.0] - 2024-02-25
 
 ### Added
