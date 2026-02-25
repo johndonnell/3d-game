@@ -111,8 +111,10 @@ export class GameEngine {
     this.renderSystem.camera.position.copy(spawnPoint.position);
     this.renderSystem.camera.position.y += 1.6; // Eye height
     
-    // Create weapon model
-    this.weaponModel = new WeaponModel();
+    // Create weapon model matching the active weapon
+    const activeWeapon = weaponComponent.getActiveWeapon();
+    const initialWeaponId = activeWeapon ? activeWeapon.id : 'laser-gun';
+    this.weaponModel = new WeaponModel(initialWeaponId);
     this.renderSystem.addToScene(this.weaponModel.getModel());
     
     // Spawn enemies from level data
