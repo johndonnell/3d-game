@@ -489,7 +489,8 @@ export class GameEngine {
             
             if (directionToPlayer.length() > 0) {
               const angle = Math.atan2(directionToPlayer.x, directionToPlayer.z);
-              (ai.entity as any).mesh.rotation.y = angle;
+              // Add PI because grunt model faces negative Z by default (head at z=-1.1)
+              (ai.entity as any).mesh.rotation.y = angle + Math.PI;
             }
             
             // Animate grunt legs for walking
