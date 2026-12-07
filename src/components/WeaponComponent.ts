@@ -84,8 +84,8 @@ export class WeaponComponent extends BaseComponent {
   switchWeapon(index: number): void {
     if (index < 0 || index >= this.weapons.length) return;
     
-    // Cancel reload if switching weapons
-    if (this.reloadState.isReloading) {
+    // Cancel reload only when actually changing weapons (the key may be held)
+    if (this.reloadState.isReloading && index !== this.activeWeaponIndex) {
       this.reloadState.isReloading = false;
     }
     

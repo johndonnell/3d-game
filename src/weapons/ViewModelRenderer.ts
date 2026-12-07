@@ -1,80 +1,67 @@
 /**
- * ViewModelRenderer - Renders the first-person weapon with proper depth
- * 
- * The viewmodel gets its own scene and depth buffer so it:
- * - Never clips into walls (rendered after main scene with cleared depth)
- * - Has correct self-occlusion (magazine behind slide, etc.)
- * - Can have proper outlines since depthTest is now ON
+ * ViewModelRenderer - the first-person weapon's own scene, camera and light rig.
+ *
+ * The viewmodel camera sits at the origin looking down -Z and never moves;
+ * the weapon is posed in camera space. It is drawn after the world with the
+ * depth buffer cleared, so the gun never clips into walls but still depth-tests
+ * against itself (correct self-occlusion + ink outlines). ViewModelPass slots
+ * into the EffectComposer chain before bloom, so emissive parts bloom too.
  */
 
 import * as THREE from 'three';
-import { applyToonStyle } from '../rendering/ToonStyle';
+import { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
+import { KEY_DIR } from './models/ViewModelMaterials';
+
+export const VIEWMODEL_FOV = 62;
+
+export class ViewModelPass extends Pass {
+  constructor(private scene: THREE.Scene, private camera: THREE.Camera) {
+    super();
+    this.needsSwap = false;
+  }
+
+  render(renderer: THREE.WebGLRenderer, _write: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget): void {
+    const oldAutoClear = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.setRenderTarget(this.renderToScreen ? null : readBuffer);
+    renderer.clearDepth();
+    renderer.render(this.scene, this.camera);
+    renderer.autoClear = oldAutoClear;
+  }
+}
 
 export class ViewModelRenderer {
-  private scene: THREE.Scene;
-  private weaponGroup: THREE.Group | null = null;
+  readonly scene = new THREE.Scene();
+  readonly camera: THREE.PerspectiveCamera;
+  readonly pass: ViewModelPass;
 
   constructor() {
-    this.scene = new THREE.Scene();
-    // Simple ambient + directional for the viewmodel - matches main scene feel
-    const ambient = new THREE.AmbientLight(0xffffff, 0.6);
-    this.scene.add(ambient);
-    
-    const keyLight = new THREE.DirectionalLight(0xfff0dc, 1.2);
-    keyLight.position.set(1, 2, 1);
-    this.scene.add(keyLight);
-    
-    const fillLight = new THREE.DirectionalLight(0x9fc8ff, 0.4);
-    fillLight.position.set(-1, 0.5, -0.5);
-    this.scene.add(fillLight);
+    this.camera = new THREE.PerspectiveCamera(VIEWMODEL_FOV, 16 / 9, 0.01, 10);
+    this.scene.matrixWorldAutoUpdate = true;
+
+    // Sky/ground fill so shadow sides keep colour
+    this.scene.add(new THREE.HemisphereLight(0xdde8ff, 0x5c4c70, 0.55));
+    // Warm key from upper-left (matches the baked spec direction in the material)
+    const key = new THREE.DirectionalLight(0xfff0dc, 1.05);
+    key.position.copy(KEY_DIR);
+    this.scene.add(key);
+    // Cool fill from lower-right
+    const fill = new THREE.DirectionalLight(0x9cc0ff, 0.32);
+    fill.position.set(1, -0.4, 0.6);
+    this.scene.add(fill);
+    // Rim from ahead/above to catch top edges
+    const rim = new THREE.DirectionalLight(0xbfd8ff, 0.55);
+    rim.position.set(0.3, 0.7, -1);
+    this.scene.add(rim);
+
+    this.pass = new ViewModelPass(this.scene, this.camera);
   }
 
-  /** Add or replace the weapon model in the viewmodel scene */
-  setWeapon(group: THREE.Group): void {
-    if (this.weaponGroup) {
-      this.scene.remove(this.weaponGroup);
+  /** Keep the viewmodel projection in step with the world camera's aspect. */
+  syncAspect(aspect: number): void {
+    if (this.camera.aspect !== aspect) {
+      this.camera.aspect = aspect;
+      this.camera.updateProjectionMatrix();
     }
-    this.weaponGroup = group;
-    
-    // Enable depthTest/depthWrite for proper self-occlusion
-    group.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) {
-        const mesh = o as THREE.Mesh;
-        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        for (const mat of materials) {
-          mat.depthTest = true;
-          mat.depthWrite = true;
-          // Keep render order for internal sorting
-          mesh.renderOrder = 0;
-        }
-      }
-    });
-    
-    // Apply toon style (now with depthTest=true, outlines will work)
-    applyToonStyle(group);
-    
-    this.scene.add(group);
-  }
-
-  getWeapon(): THREE.Group | null {
-    return this.weaponGroup;
-  }
-
-  getScene(): THREE.Scene {
-    return this.scene;
-  }
-
-  /**
-   * Render the viewmodel after the main scene.
-   * Call this from RenderSystem.render() AFTER the main scene render.
-   */
-  render(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void {
-    if (!this.weaponGroup) return;
-    
-    // Clear depth buffer so viewmodel is always in front
-    renderer.clearDepth();
-    
-    // Render the viewmodel scene
-    renderer.render(this.scene, camera);
   }
 }

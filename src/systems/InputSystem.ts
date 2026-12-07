@@ -140,10 +140,6 @@ export class InputSystem {
     return this.keysJustPressed.get(key) || false;
   }
 
-  isKeyJustPressed(keyCode: string): boolean {
-    return this.keysJustPressed.get(keyCode) || false;
-  }
-
   getMouseDelta(): THREE.Vector2 {
     return this.mouseDelta.clone();
   }

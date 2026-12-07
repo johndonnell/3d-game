@@ -9,6 +9,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { applyToonStyle } from '../rendering/ToonStyle';
+import type { ViewModelRenderer } from '../weapons/ViewModelRenderer';
 
 /** Anime-style sky: soft vertical gradient from deep blue to warm peach. */
 function createSkyTexture(): THREE.Texture | null {
@@ -34,6 +35,7 @@ export class RenderSystem {
   camera: THREE.PerspectiveCamera;
   
   private composer: EffectComposer | null = null;
+  private viewModel: ViewModelRenderer | null = null;
   private bloomPass: UnrealBloomPass | null = null;
   private canvas: HTMLCanvasElement | null;
   private frameCount = 0;
@@ -155,11 +157,28 @@ export class RenderSystem {
       this.renderer.shadowMap.needsUpdate = true;
     }
 
+    // First-person weapon: own camera, drawn over the world after a depth clear
+    this.viewModel?.syncAspect(this.camera.aspect);
+
     if (this.composer) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
+      if (this.viewModel) {
+        this.renderer.autoClear = false;
+        this.renderer.clearDepth();
+        this.renderer.render(this.viewModel.scene, this.viewModel.camera);
+        this.renderer.autoClear = true;
+      }
     }
+  }
+
+  /** Draw a viewmodel layer after the world (inside the bloom chain when post-processing is on). */
+  setViewModel(viewModel: ViewModelRenderer): void {
+    if (this.viewModel === viewModel) return;
+    if (this.viewModel && this.composer) this.composer.removePass(this.viewModel.pass);
+    this.viewModel = viewModel;
+    if (this.composer) this.composer.insertPass(viewModel.pass, 1);
   }
 
   resize(width: number, height: number): void {

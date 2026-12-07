@@ -1,429 +1,178 @@
 /**
- * PistolModel - Professional anime-style pistol with animations
- * 
- * Features:
- * - Bevelled/rounded geometry with proper silhouette
- * - Moving parts: slide, trigger, hammer, magazine
- * - Procedural textures for wear and grip stippling
- * - Fire animation: slide cycle, recoil, muzzle flash
- * - Reload animation: magazine out/in, slide pull
+ * PistolModel - KR-9 service pistol viewmodel.
+ *
+ * Palette (3 value bands + accent): light brushed-steel slide, gold TiN barrel,
+ * charcoal polymer frame with stippled grip, green tritium sights.
+ * Moving parts: slide, hammer, trigger, magazine; gloved right + support hand.
  */
 
 import * as THREE from 'three';
-import {
-  createRoundedBox,
-  createSlideProfile,
-  createTriggerGeometry,
-  createMagazineGeometry,
-  createSightGeometry,
-  createChamferedCylinder,
-  createHandGeometry
-} from './WeaponGeometry';
-import { getMetalWearTexture, getGripStipplingTexture, getMuzzleFlashTexture } from './WeaponTextures';
+import { buildPart, pc, profile, rbox, cylZ, P2 } from './WeaponGeometry';
+import { createVMMaterial } from './ViewModelMaterials';
+import { getMetalTexture, getPolymerTexture, getStippleTexture, getDecalTexture } from './WeaponTextures';
+import { buildHand } from './Hands';
+import { GunRig, markRest } from './GunRig';
 
-export interface PistolParts {
-  slide: THREE.Mesh;
-  trigger: THREE.Mesh;
-  hammer: THREE.Mesh;
-  magazine: THREE.Group;
-  muzzleFlash: THREE.Sprite;
-  ejectionPort: THREE.Object3D;
+let M: Record<string, THREE.Material> | null = null;
+function mats(): Record<string, THREE.Material> {
+  if (M) return M;
+  M = {
+    steel: createVMMaterial({ color: 0xa9b2be, map: getMetalTexture(), spec: 0.5, shine: 70, rim: 0.22 }),
+    darkSteel: createVMMaterial({ color: 0x3b4049, map: getMetalTexture(), spec: 0.3, shine: 50, rim: 0.15 }),
+    gold: createVMMaterial({ color: 0xd9a443, map: getMetalTexture(), spec: 0.6, shine: 60, rim: 0.2 }),
+    polymer: createVMMaterial({ color: 0x33363d, map: getPolymerTexture(), spec: 0.08, shine: 24, rim: 0.2 }),
+    grip: createVMMaterial({ color: 0x3d4149, map: getStippleTexture(), spec: 0.03, shine: 16, rim: 0.18 }),
+    tritium: createVMMaterial({ color: 0x9dff6a, emissive: 0x6dff3a, emissiveIntensity: 2.2 }),
+    bore: createVMMaterial({ color: 0x0b0b0d }),
+    brass: createVMMaterial({ color: 0xe0b04a, spec: 0.6, shine: 50, rim: 0.2 }),
+    decal: createVMMaterial({ color: 0xffffff, map: getDecalTexture(['KR-9', 'CAL 9x19  No.0451'], '#262a31'), transparent: true }),
+  };
+  return M;
 }
 
-export interface PistolAnimState {
-  slideOffset: number;      // 0 = forward, 1 = full back
-  triggerPull: number;      // 0 = rest, 1 = pulled
-  hammerCock: number;       // 0 = down, 1 = cocked
-  magazineOffset: number;   // 0 = seated, 1 = dropped
-  muzzleFlashIntensity: number;
-  reloading: boolean;
-  reloadPhase: 'idle' | 'mag-out' | 'mag-in' | 'slide-pull';
-  reloadTimer: number;
-}
-
-// Color palette: gunmetal grey with silver highlights, black grip
-const COLORS = {
-  body: 0x3a3a3a,      // Lighter grey for main body
-  slide: 0x454545,     // Silver-grey slide
-  accent: 0x5a5a5a,    // Lighter accents
-  grip: 0x1a1a1a,      // Keep grip dark
-  sight: 0x00ff44,     // Bright green sights
-  brass: 0xd4a84b
-};
+const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 export class PistolModel {
-  private static sharedGeometries: Map<string, THREE.BufferGeometry> = new Map();
-  private static sharedMaterials: Map<string, THREE.Material> = new Map();
+  static build(): GunRig {
+    const m = mats();
+    const root = new THREE.Group();
+    root.name = 'pistol';
 
-  static create(): THREE.Group {
-    const weaponGroup = new THREE.Group();
-    weaponGroup.userData.weaponType = 'pistol';
-    
-    // Initialize animation state
-    const animState: PistolAnimState = {
-      slideOffset: 0,
-      triggerPull: 0,
-      hammerCock: 1, // Start cocked
-      magazineOffset: 0,
-      muzzleFlashIntensity: 0,
-      reloading: false,
-      reloadPhase: 'idle',
-      reloadTimer: 0
+    // ---- Frame + grip (static) ----
+    const frameOuter: P2[] = [
+      [-0.046, 0.006], [-0.03, 0.014], [0.145, 0.014], [0.148, 0.008], [0.145, -0.004], [0.075, -0.004],
+      [0.072, -0.012], [0.068, -0.03], [0.06, -0.036], [0.022, -0.036], [0.014, -0.03],
+      [0.008, -0.05], [0.006, -0.062], [0.003, -0.074], [-0.003, -0.09], [-0.008, -0.102],
+      [-0.048, -0.102], [-0.05, -0.096], [-0.044, -0.06], [-0.037, -0.02], [-0.041, -0.004],
+    ];
+    const guardHole: P2[] = [[0.016, -0.004], [0.064, -0.004], [0.062, -0.026], [0.056, -0.03], [0.022, -0.03], [0.016, -0.024]];
+    const frameShape = new THREE.Shape(frameOuter.map(([u, v]) => new THREE.Vector2(u, v)));
+    frameShape.holes.push(new THREE.Path(guardHole.map(([u, v]) => new THREE.Vector2(u, v))));
+    const gripPanel: P2[] = [[0.009, -0.016], [0.004, -0.05], [0.001, -0.07], [-0.005, -0.094], [-0.044, -0.094], [-0.041, -0.06], [-0.034, -0.02]];
+    const frame = buildPart([
+      pc(profile(frameShape, 0.028, 0.0022), m.polymer),
+      pc(profile(gripPanel, 0.0325, 0.0025), m.grip),
+      // Accessory rail slots under the dust cover
+      ...[0, 1, 2].map((i) => pc(rbox(0.0285, 0.004, 0.003, 0.0008), m.darkSteel, [0, -0.002, -(0.095 + i * 0.012)])),
+      // Slide stop lever + takedown pin on the right side
+      pc(rbox(0.003, 0.005, 0.024, 0.0012), m.darkSteel, [-0.0148, 0.009, -0.07]),
+      pc(cylZ(0.003, 0.003, 0.003, 10), m.darkSteel, [-0.0148, 0.006, -0.12], [0, Math.PI / 2, 0]),
+    ], true, 'frame');
+    root.add(frame);
+
+    // ---- Barrel (static, gold) ----
+    const barrel = buildPart([
+      pc(cylZ(0.0064, 0.0064, 0.012, 14), m.gold, [0, 0.028, -0.142]),
+      pc(rbox(0.016, 0.006, 0.036, 0.0015), m.gold, [0, 0.0445, -0.02]),
+    ], true, 'barrel');
+    root.add(barrel);
+    const bore = buildPart([pc(cylZ(0.0038, 0.0038, 0.002, 12), m.bore, [0, 0.028, -0.1535])], false, 'bore');
+    root.add(bore);
+
+    // ---- Slide (cycles) ----
+    const slideProfile: P2[] = [[-0.035, 0.013], [0.15, 0.013], [0.152, 0.03], [0.148, 0.042], [0.141, 0.046], [-0.028, 0.046], [-0.035, 0.04]];
+    const slidePieces = [
+      pc(profile(slideProfile, 0.027, 0.0022), m.steel),
+      // Rear + front cocking serrations
+      ...[0, 1, 2, 3, 4, 5].map((i) => pc(rbox(0.0282, 0.026, 0.0018, 0.0006), m.darkSteel, [0, 0.03, 0.026 - i * 0.0055])),
+      ...[0, 1, 2].map((i) => pc(rbox(0.0282, 0.022, 0.0018, 0.0006), m.darkSteel, [0, 0.03, -0.118 - i * 0.0055])),
+      // Ejection port recess (right side)
+      pc(rbox(0.004, 0.009, 0.04, 0.001), m.darkSteel, [0.0118, 0.04, -0.02]),
+      // Rear sight (notched) + front sight
+      pc(rbox(0.009, 0.008, 0.008, 0.0015), m.darkSteel, [-0.0075, 0.0495, 0.022]),
+      pc(rbox(0.009, 0.008, 0.008, 0.0015), m.darkSteel, [0.0075, 0.0495, 0.022]),
+      pc(rbox(0.006, 0.009, 0.007, 0.0015), m.darkSteel, [0, 0.05, -0.136]),
+      // Tritium dots (face the shooter)
+      pc(new THREE.SphereGeometry(0.0019, 8, 6), m.tritium, [-0.0075, 0.051, 0.0262]),
+      pc(new THREE.SphereGeometry(0.0019, 8, 6), m.tritium, [0.0075, 0.051, 0.0262]),
+      pc(new THREE.SphereGeometry(0.0017, 8, 6), m.tritium, [0, 0.0515, -0.1325]),
+    ];
+    const slide = buildPart(slidePieces, true, 'slide');
+    const decal = new THREE.Mesh(new THREE.PlaneGeometry(0.06, 0.015), m.decal);
+    decal.position.set(-0.0138, 0.026, -0.075);
+    decal.rotation.y = -Math.PI / 2;
+    slide.add(decal);
+    root.add(slide);
+    markRest(slide);
+
+    // ---- Hammer (pivot at its pin) ----
+    const hammer = buildPart([pc(profile([[0.004, -0.004], [-0.004, -0.005], [-0.012, 0.011], [-0.007, 0.016], [0.004, 0.005]], 0.008, 0.0012), m.darkSteel)], true, 'hammer');
+    hammer.position.set(0, 0.018, 0.031);
+    root.add(hammer);
+    markRest(hammer);
+
+    // ---- Trigger (pivot at top) ----
+    const trigger = buildPart([pc(profile([[0.003, 0.002], [-0.003, 0.002], [-0.005, -0.01], [-0.002, -0.02], [0.003, -0.021], [0.002, -0.01]], 0.006, 0.0012), m.steel)], false, 'trigger');
+    trigger.position.set(0, 0.0, -0.036);
+    root.add(trigger);
+    markRest(trigger);
+
+    // ---- Magazine (drops along the grip axis) ----
+    const mag = new THREE.Group();
+    mag.name = 'magazine';
+    mag.position.set(0, -0.1, 0.03);
+    const magBody = buildPart([
+      pc(profile([[0.003, -0.006], [-0.03, -0.006], [-0.046, -0.1], [-0.01, -0.1]], 0.022, 0.0015), m.steel),
+      pc(profile([[-0.006, -0.1], [-0.051, -0.1], [-0.053, -0.112], [-0.004, -0.112]], 0.031, 0.0025), m.polymer),
+      pc(cylZ(0.0045, 0.003, 0.018, 10), m.brass, [0, -0.002, 0.004]),
+    ], true, 'mag');
+    magBody.position.set(0, 0.1, -0.03);
+    mag.add(magBody);
+    root.add(mag);
+    markRest(mag);
+
+    // ---- Hands ----
+    const gripTilt = -0.2;
+    const handFrame = new THREE.Object3D();
+    handFrame.position.set(0, 0, 0.018);
+    handFrame.rotation.x = gripTilt;
+    handFrame.updateMatrix();
+    const inv = handFrame.matrix.clone().invert();
+    const triggerLocal = v3(0, -0.016, -0.036).applyMatrix4(inv);
+    const right = buildHand({
+      side: 1, gripR: 0.0165, gripD: 0.021,
+      fingerYs: [-0.036, -0.055, -0.074], trigger: triggerLocal, thumbY: -0.004,
+      wrist: v3(0.03, -0.075, 0.03), elbow: v3(0.11, -0.25, 0.36),
+    });
+    right.position.copy(handFrame.position);
+    right.rotation.copy(handFrame.rotation);
+    root.add(right);
+
+    const leftHand = new THREE.Group();
+    const left = buildHand({
+      side: -1, gripR: 0.026, gripD: 0.03,
+      fingerYs: [-0.045, -0.064, -0.082], thumbY: 0.0,
+      wrist: v3(-0.05, -0.085, 0.025), elbow: v3(-0.16, -0.27, 0.34),
+    });
+    leftHand.add(left);
+    leftHand.position.copy(handFrame.position);
+    leftHand.rotation.copy(handFrame.rotation);
+    root.add(leftHand);
+    markRest(leftHand);
+
+    const muzzle = new THREE.Object3D();
+    muzzle.position.set(0, 0.028, -0.158);
+    root.add(muzzle);
+    const eject = new THREE.Object3D();
+    eject.position.set(0.016, 0.044, -0.02);
+    root.add(eject);
+
+    return {
+      id: 'pistol', root,
+      hipPos: v3(0.085, -0.098, -0.3), hipRot: new THREE.Euler(0.02, 0.035, 0.0, 'YXZ'),
+      reloadRot: new THREE.Euler(0.12, 0.3, -0.75, 'YXZ'), reloadPos: v3(-0.03, 0.05, -0.025),
+      muzzle, eject,
+      cycler: slide, cycleTravel: 0.028, cycleTime: 0.09,
+      trigger, hammer, dustCover: null,
+      mag, magOut: v3(0, -0.12, 0.03), magOutRot: new THREE.Euler(-0.5, 0, 0.3),
+      rack: slide, rackTravel: 0.03,
+      leftHand, leftHandOnMag: v3(0, -0.03, 0.0),
+      recoil: { back: 0.035, climb: 0.2, roll: 0.05 },
+      flash: { color: new THREE.Color(1.0, 0.78, 0.45), scale: 0.085, light: 3, laser: false },
     };
-    weaponGroup.userData.animState = animState;
-    
-    // Get or create shared materials
-    const bodyMat = this.getSharedMaterial('pistol-body', () => 
-      new THREE.MeshStandardMaterial({
-        color: COLORS.body,
-        metalness: 0.85,
-        roughness: 0.25,
-        map: getMetalWearTexture()
-      })
-    );
-    
-    const slideMat = this.getSharedMaterial('pistol-slide', () =>
-      new THREE.MeshStandardMaterial({
-        color: COLORS.slide,
-        metalness: 0.9,
-        roughness: 0.2,
-        map: getMetalWearTexture()
-      })
-    );
-    
-    const gripMat = this.getSharedMaterial('pistol-grip', () =>
-      new THREE.MeshStandardMaterial({
-        color: COLORS.grip,
-        metalness: 0.1,
-        roughness: 0.9,
-        map: getGripStipplingTexture()
-      })
-    );
-    
-    const accentMat = this.getSharedMaterial('pistol-accent', () =>
-      new THREE.MeshStandardMaterial({
-        color: COLORS.accent,
-        metalness: 0.7,
-        roughness: 0.3
-      })
-    );
-    
-    const sightMat = this.getSharedMaterial('pistol-sight', () =>
-      new THREE.MeshStandardMaterial({
-        color: COLORS.sight,
-        metalness: 0.3,
-        roughness: 0.5,
-        emissive: COLORS.sight,
-        emissiveIntensity: 0.8
-      })
-    );
-    
-    // === SLIDE (top, moves during fire) ===
-    const slideGeo = this.getSharedGeometry('pistol-slide', () => createSlideProfile(0.19, 0.055, 0.075));
-    const slide = new THREE.Mesh(slideGeo, slideMat);
-    slide.position.set(0, 0.025, -0.03);
-    slide.name = 'slide';
-    weaponGroup.add(slide);
-    
-    // Slide serrations (rear)
-    const serrationGeo = this.getSharedGeometry('pistol-serration', () => {
-      const geo = new THREE.BoxGeometry(0.07, 0.003, 0.04);
-      return geo;
-    });
-    for (let i = 0; i < 8; i++) {
-      const serration = new THREE.Mesh(serrationGeo, accentMat);
-      serration.position.set(0, 0.054, 0.04 + i * 0.005);
-      slide.add(serration);
-    }
-    
-    // Ejection port (opening in slide)
-    const ejectionPort = new THREE.Object3D();
-    ejectionPort.position.set(0.02, 0.03, 0);
-    ejectionPort.name = 'ejectionPort';
-    slide.add(ejectionPort);
-    
-    // Barrel (visible through slide)
-    const barrelGeo = this.getSharedGeometry('pistol-barrel', () => createChamferedCylinder(0.012, 0.012, 0.08, 12, 0.002));
-    const barrel = new THREE.Mesh(barrelGeo, bodyMat);
-    barrel.position.set(0, 0, -0.14);
-    barrel.rotation.x = Math.PI / 2;
-    weaponGroup.add(barrel);
-    
-    // === FRAME (lower, fixed) ===
-    const frameGeo = this.getSharedGeometry('pistol-frame', () => createRoundedBox(0.065, 0.045, 0.14, 0.006));
-    const frame = new THREE.Mesh(frameGeo, bodyMat);
-    frame.position.set(0, -0.02, 0);
-    weaponGroup.add(frame);
-    
-    // Trigger guard
-    const guardShape = new THREE.Shape();
-    guardShape.moveTo(-0.025, 0);
-    guardShape.lineTo(-0.025, -0.035);
-    guardShape.quadraticCurveTo(-0.025, -0.05, -0.01, -0.05);
-    guardShape.lineTo(0.01, -0.05);
-    guardShape.quadraticCurveTo(0.025, -0.05, 0.025, -0.035);
-    guardShape.lineTo(0.025, 0);
-    
-    const guardGeo = new THREE.ExtrudeGeometry(guardShape, {
-      depth: 0.02,
-      bevelEnabled: true,
-      bevelThickness: 0.003,
-      bevelSize: 0.003,
-      bevelSegments: 2
-    });
-    guardGeo.translate(0, 0, -0.01);
-    const guard = new THREE.Mesh(guardGeo, bodyMat);
-    guard.position.set(0, -0.02, 0.02);
-    weaponGroup.add(guard);
-    
-    // Trigger
-    const triggerGeo = this.getSharedGeometry('pistol-trigger', () => createTriggerGeometry());
-    const trigger = new THREE.Mesh(triggerGeo, accentMat);
-    trigger.position.set(0, -0.035, 0.02);
-    trigger.name = 'trigger';
-    weaponGroup.add(trigger);
-    
-    // === GRIP ===
-    const gripGeo = this.getSharedGeometry('pistol-grip', () => createRoundedBox(0.055, 0.12, 0.05, 0.008));
-    const grip = new THREE.Mesh(gripGeo, gripMat);
-    grip.position.set(0, -0.1, 0.045);
-    grip.rotation.x = 0.15; // Slight angle
-    weaponGroup.add(grip);
-    
-    // Grip panels (textured sides)
-    const panelGeo = this.getSharedGeometry('pistol-panel', () => new THREE.PlaneGeometry(0.045, 0.1));
-    const leftPanel = new THREE.Mesh(panelGeo, gripMat);
-    leftPanel.position.set(-0.028, 0, 0);
-    leftPanel.rotation.y = -Math.PI / 2;
-    grip.add(leftPanel);
-    
-    const rightPanel = new THREE.Mesh(panelGeo, gripMat);
-    rightPanel.position.set(0.028, 0, 0);
-    rightPanel.rotation.y = Math.PI / 2;
-    grip.add(rightPanel);
-    
-    // === HAMMER ===
-    const hammerGeo = this.getSharedGeometry('pistol-hammer', () => {
-      const shape = new THREE.Shape();
-      shape.moveTo(0, 0);
-      shape.lineTo(0.015, 0);
-      shape.lineTo(0.018, 0.02);
-      shape.lineTo(0.012, 0.025);
-      shape.lineTo(0, 0.02);
-      shape.closePath();
-      return new THREE.ExtrudeGeometry(shape, { depth: 0.012, bevelEnabled: false });
-    });
-    const hammer = new THREE.Mesh(hammerGeo, accentMat);
-    hammer.position.set(0, 0.01, 0.065);
-    hammer.name = 'hammer';
-    weaponGroup.add(hammer);
-    
-    // === MAGAZINE ===
-    const magazineGroup = new THREE.Group();
-    magazineGroup.name = 'magazine';
-    
-    const magGeo = this.getSharedGeometry('pistol-magazine', () => createMagazineGeometry(0.045, 0.08, 0.035));
-    const magazine = new THREE.Mesh(magGeo, bodyMat);
-    magazineGroup.add(magazine);
-    
-    // Magazine base plate (visible accent)
-    const basePlateGeo = this.getSharedGeometry('pistol-baseplate', () => createRoundedBox(0.05, 0.008, 0.038, 0.002));
-    const basePlate = new THREE.Mesh(basePlateGeo, accentMat);
-    basePlate.position.set(0, -0.044, 0);
-    magazineGroup.add(basePlate);
-    
-    magazineGroup.position.set(0, -0.1, 0.045);
-    weaponGroup.add(magazineGroup);
-    
-    // === SIGHTS ===
-    const frontSightGeo = this.getSharedGeometry('pistol-front-sight', () => createSightGeometry('front', 0.008, 0.012));
-    const frontSight = new THREE.Mesh(frontSightGeo, sightMat);
-    frontSight.position.set(0, 0.058, -0.11);
-    slide.add(frontSight);
-    
-    const rearSightGeo = this.getSharedGeometry('pistol-rear-sight', () => createSightGeometry('rear', 0.018, 0.01));
-    const rearSight = new THREE.Mesh(rearSightGeo, sightMat);
-    rearSight.position.set(0, 0.058, 0.04);
-    slide.add(rearSight);
-    
-    // === MUZZLE FLASH SPRITE ===
-    const flashMat = new THREE.SpriteMaterial({
-      map: getMuzzleFlashTexture(),
-      blending: THREE.AdditiveBlending,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false
-    });
-    const muzzleFlash = new THREE.Sprite(flashMat);
-    muzzleFlash.scale.set(0.15, 0.15, 1);
-    muzzleFlash.position.set(0, 0.01, -0.2);
-    muzzleFlash.name = 'muzzleFlash';
-    weaponGroup.add(muzzleFlash);
-    
-    // === OPTIONAL: HAND ===
-    const hand = createHandGeometry();
-    hand.position.set(0, -0.08, 0.06);
-    hand.rotation.set(0.2, 0, 0);
-    hand.scale.set(0.9, 0.9, 0.9);
-    weaponGroup.add(hand);
-    
-    // Store parts references
-    const parts: PistolParts = {
-      slide,
-      trigger,
-      hammer,
-      magazine: magazineGroup,
-      muzzleFlash,
-      ejectionPort
-    };
-    weaponGroup.userData.parts = parts;
-    
-    // Scale for first-person view
-    weaponGroup.scale.set(2, 2, 2);
-    
-    return weaponGroup;
-  }
-  
-  private static getSharedGeometry(key: string, factory: () => THREE.BufferGeometry): THREE.BufferGeometry {
-    if (!this.sharedGeometries.has(key)) {
-      this.sharedGeometries.set(key, factory());
-    }
-    return this.sharedGeometries.get(key)!;
-  }
-  
-  private static getSharedMaterial(key: string, factory: () => THREE.Material): THREE.Material {
-    if (!this.sharedMaterials.has(key)) {
-      this.sharedMaterials.set(key, factory());
-    }
-    return this.sharedMaterials.get(key)!;
   }
 
   static getBarrelTipOffset(): number {
-    return 0.5; // Distance from weapon center to muzzle in world units (after 2x scale)
-  }
-  
-  /** 
-   * Update fire animation. Call each frame with dt.
-   * Returns true if shell should be ejected this frame.
-   */
-  static updateFireAnimation(group: THREE.Group, dt: number): boolean {
-    const state = group.userData.animState as PistolAnimState;
-    const parts = group.userData.parts as PistolParts;
-    if (!state || !parts) return false;
-    
-    let ejectShell = false;
-    
-    // Slide return spring (fast out, slower return)
-    if (state.slideOffset > 0) {
-      const wasBack = state.slideOffset > 0.7;
-      state.slideOffset = Math.max(0, state.slideOffset - dt * 12);
-      if (wasBack && state.slideOffset <= 0.7) {
-        ejectShell = true;
-      }
-    }
-    
-    // Trigger return
-    if (state.triggerPull > 0 && state.slideOffset < 0.3) {
-      state.triggerPull = Math.max(0, state.triggerPull - dt * 8);
-    }
-    
-    // Muzzle flash decay
-    if (state.muzzleFlashIntensity > 0) {
-      state.muzzleFlashIntensity = Math.max(0, state.muzzleFlashIntensity - dt * 25);
-    }
-    
-    // Apply to meshes
-    parts.slide.position.z = -0.03 + state.slideOffset * 0.035;
-    parts.trigger.rotation.x = -state.triggerPull * 0.3;
-    parts.hammer.rotation.x = -state.hammerCock * 0.5;
-    (parts.muzzleFlash.material as THREE.SpriteMaterial).opacity = state.muzzleFlashIntensity;
-    
-    return ejectShell;
-  }
-  
-  /** Trigger a fire event */
-  static triggerFire(group: THREE.Group): void {
-    const state = group.userData.animState as PistolAnimState;
-    if (!state || state.reloading) return;
-    
-    state.slideOffset = 1;
-    state.triggerPull = 1;
-    state.hammerCock = 0;
-    state.muzzleFlashIntensity = 1;
-    
-    // Hammer recocks when slide returns
-    setTimeout(() => {
-      if (state) state.hammerCock = 1;
-    }, 80);
-  }
-  
-  /**
-   * Update reload animation. Returns reload phase.
-   */
-  static updateReloadAnimation(group: THREE.Group, dt: number): string {
-    const state = group.userData.animState as PistolAnimState;
-    const parts = group.userData.parts as PistolParts;
-    if (!state || !parts || !state.reloading) return 'idle';
-    
-    state.reloadTimer += dt;
-    
-    // Phase timings (total ~1.5s)
-    const MAG_OUT_TIME = 0.3;
-    const MAG_IN_TIME = 0.8;
-    const SLIDE_PULL_TIME = 1.2;
-    const TOTAL_TIME = 1.5;
-    
-    if (state.reloadTimer < MAG_OUT_TIME) {
-      // Magazine dropping
-      state.reloadPhase = 'mag-out';
-      state.magazineOffset = state.reloadTimer / MAG_OUT_TIME;
-    } else if (state.reloadTimer < MAG_IN_TIME) {
-      // New magazine coming in
-      state.reloadPhase = 'mag-in';
-      const t = (state.reloadTimer - MAG_OUT_TIME) / (MAG_IN_TIME - MAG_OUT_TIME);
-      state.magazineOffset = 1 - t;
-    } else if (state.reloadTimer < SLIDE_PULL_TIME) {
-      // Slide pull
-      state.reloadPhase = 'slide-pull';
-      state.magazineOffset = 0;
-      const t = (state.reloadTimer - MAG_IN_TIME) / (SLIDE_PULL_TIME - MAG_IN_TIME);
-      state.slideOffset = Math.sin(t * Math.PI) * 0.8;
-    } else if (state.reloadTimer >= TOTAL_TIME) {
-      // Done
-      state.reloading = false;
-      state.reloadPhase = 'idle';
-      state.reloadTimer = 0;
-      state.slideOffset = 0;
-      state.magazineOffset = 0;
-      state.hammerCock = 1;
-    }
-    
-    // Apply magazine offset
-    parts.magazine.position.y = -0.1 - state.magazineOffset * 0.15;
-    parts.slide.position.z = -0.03 + state.slideOffset * 0.035;
-    
-    return state.reloadPhase;
-  }
-  
-  /** Start reload animation */
-  static triggerReload(group: THREE.Group): boolean {
-    const state = group.userData.animState as PistolAnimState;
-    if (!state || state.reloading) return false;
-    
-    state.reloading = true;
-    state.reloadTimer = 0;
-    state.reloadPhase = 'mag-out';
-    return true;
-  }
-  
-  /** Check if currently reloading */
-  static isReloading(group: THREE.Group): boolean {
-    const state = group.userData.animState as PistolAnimState;
-    return state?.reloading ?? false;
-  }
-  
-  /** Get reload duration in seconds */
-  static getReloadDuration(): number {
-    return 1.5;
+    return 0.45;
   }
 }

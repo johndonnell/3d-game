@@ -1,268 +1,163 @@
 /**
- * WeaponGeometry - Shared geometry utilities for weapon models
- * 
- * Provides bevelled/chamfered shapes, rounded boxes, and common parts.
+ * WeaponGeometry - geometry helpers for the first-person weapons.
+ *
+ * Conventions (gun-local space, metres): forward is -Z, up is +Y, right is +X.
+ * Side profiles are drawn as 2D points (u = distance forward, v = height) and
+ * extruded across the gun's width with a bevel, which gives real silhouettes.
+ * Parts that never move relative to each other are merged into one mesh per
+ * moving piece (with material groups), keeping draw calls low.
  */
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { addOutline } from './ViewModelMaterials';
 
-/** Create a rounded box using ExtrudeGeometry with bevel */
-export function createRoundedBox(
-  width: number,
-  height: number,
-  depth: number,
-  bevelRadius: number = 0.005
-): THREE.ExtrudeGeometry {
-  // 2D shape (front face)
-  const shape = new THREE.Shape();
-  const r = Math.min(bevelRadius, width / 4, height / 4);
-  const w = width / 2 - r;
-  const h = height / 2 - r;
-  
-  shape.moveTo(-w, -height / 2);
-  shape.lineTo(w, -height / 2);
-  shape.quadraticCurveTo(width / 2, -height / 2, width / 2, -h);
-  shape.lineTo(width / 2, h);
-  shape.quadraticCurveTo(width / 2, height / 2, w, height / 2);
-  shape.lineTo(-w, height / 2);
-  shape.quadraticCurveTo(-width / 2, height / 2, -width / 2, h);
-  shape.lineTo(-width / 2, -h);
-  shape.quadraticCurveTo(-width / 2, -height / 2, -w, -height / 2);
-  
-  const extrudeSettings = {
-    depth: depth,
-    bevelEnabled: true,
-    bevelThickness: r,
-    bevelSize: r,
+export type P2 = [number, number];
+
+/** Build a THREE.Shape from (u, v) points, optionally with holes. */
+export function shapeFrom(points: P2[], holes: P2[][] = []): THREE.Shape {
+  const s = new THREE.Shape(points.map(([u, v]) => new THREE.Vector2(u, v)));
+  for (const h of holes) s.holes.push(new THREE.Path(h.map(([u, v]) => new THREE.Vector2(u, v))));
+  return s;
+}
+
+/** Extrude a side profile across the X axis (width), centred, bevelled. */
+export function profile(shape: THREE.Shape | P2[], width: number, bevel = 0.0015, curveSegments = 6): THREE.BufferGeometry {
+  const s = Array.isArray(shape) ? shapeFrom(shape) : shape;
+  const depth = Math.max(0.0005, width - bevel * 2);
+  const g = new THREE.ExtrudeGeometry(s, {
+    depth,
+    bevelEnabled: bevel > 0,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelOffset: -bevel * 0.5,
     bevelSegments: 2,
-    curveSegments: 4
-  };
-  
-  const geo = new THREE.ExtrudeGeometry(shape, extrudeSettings);
-  geo.translate(0, 0, -depth / 2);
-  return geo;
+    curveSegments,
+  });
+  g.rotateY(Math.PI / 2); // shape u -> -Z, extrude axis -> +X
+  g.translate(-depth / 2, 0, 0);
+  return g;
 }
 
-/** Create a chamfered cylinder (barrel, pins) */
-export function createChamferedCylinder(
-  radiusTop: number,
-  radiusBottom: number,
-  height: number,
-  radialSegments: number = 12,
-  chamferSize: number = 0.002
-): THREE.BufferGeometry {
-  // Use LatheGeometry for precise control
-  const points: THREE.Vector2[] = [];
-  const r1 = radiusBottom;
-  const r2 = radiusTop;
-  const h = height;
-  const c = chamferSize;
-  
-  // Bottom chamfer
-  points.push(new THREE.Vector2(0, 0));
-  points.push(new THREE.Vector2(r1 - c, 0));
-  points.push(new THREE.Vector2(r1, c));
-  
-  // Main body
-  points.push(new THREE.Vector2(r1, h - c));
-  
-  // Top chamfer
-  points.push(new THREE.Vector2(r2, h - c));
-  points.push(new THREE.Vector2(r2 - c, h));
-  points.push(new THREE.Vector2(0, h));
-  
-  const geo = new THREE.LatheGeometry(points, radialSegments);
-  geo.rotateX(-Math.PI / 2); // Point along Z axis
-  geo.translate(0, 0, -h / 2);
-  return geo;
-}
-
-/** Create a pistol slide profile shape */
-export function createSlideProfile(
-  length: number,
-  height: number,
-  width: number
-): THREE.ExtrudeGeometry {
-  const shape = new THREE.Shape();
-  const h = height;
-  const w = width / 2;
-  const chamfer = 0.008;
-  
-  // Bottom edge (flat)
-  shape.moveTo(-w, 0);
-  shape.lineTo(w, 0);
-  
-  // Right side with top chamfer
-  shape.lineTo(w, h - chamfer);
-  shape.lineTo(w - chamfer, h);
-  
-  // Top with serrations profile (simplified as flat with chamfer)
-  shape.lineTo(-w + chamfer, h);
-  shape.lineTo(-w, h - chamfer);
-  
-  shape.closePath();
-  
-  const geo = new THREE.ExtrudeGeometry(shape, {
+/** Extrude a front cross-section (x, y) along -Z from z=0. */
+export function sweepZ(shape: THREE.Shape | P2[], length: number, bevel = 0.001, curveSegments = 6): THREE.BufferGeometry {
+  const s = Array.isArray(shape) ? shapeFrom(shape) : shape;
+  const g = new THREE.ExtrudeGeometry(s, {
     depth: length,
-    bevelEnabled: true,
-    bevelThickness: 0.003,
-    bevelSize: 0.003,
-    bevelSegments: 1
+    bevelEnabled: bevel > 0,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelOffset: -bevel * 0.5,
+    bevelSegments: 1,
+    curveSegments,
   });
-  geo.translate(0, -h / 2, -length / 2);
-  return geo;
+  g.rotateY(Math.PI); // grow toward -Z (mirrors x; use symmetric sections)
+  return g;
 }
 
-/** Create grip serrations as a bump map on a cylinder */
-export function createGripGeometry(
-  radius: number,
-  height: number,
-  segments: number = 16
-): THREE.CylinderGeometry {
-  const geo = new THREE.CylinderGeometry(radius, radius * 1.05, height, segments);
-  geo.rotateX(Math.PI / 2);
-  return geo;
+/** Cylinder along -Z starting at z=0. rFront at the far (-Z) end. */
+export function cylZ(rBack: number, rFront: number, length: number, seg = 16): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(rFront, rBack, length, seg);
+  g.rotateX(-Math.PI / 2); // +Y -> -Z
+  g.translate(0, 0, -length / 2);
+  return g;
 }
 
-/** Create a trigger with curved shape */
-export function createTriggerGeometry(): THREE.ExtrudeGeometry {
-  const shape = new THREE.Shape();
-  
-  // Curved trigger profile
-  shape.moveTo(0, 0);
-  shape.lineTo(0.012, 0);
-  shape.quadraticCurveTo(0.015, 0.015, 0.008, 0.028);
-  shape.lineTo(0.004, 0.028);
-  shape.quadraticCurveTo(0, 0.015, 0, 0);
-  
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.008,
-    bevelEnabled: true,
-    bevelThickness: 0.001,
-    bevelSize: 0.001,
-    bevelSegments: 1
-  });
-  geo.translate(-0.006, 0, -0.004);
-  return geo;
+/** Lathe along -Z: points are (radius, distance forward). */
+export function latheZ(points: P2[], seg = 16): THREE.BufferGeometry {
+  const g = new THREE.LatheGeometry(points.map(([r, d]) => new THREE.Vector2(r, d)), seg);
+  g.rotateX(-Math.PI / 2);
+  return g;
 }
 
-/** Create magazine geometry with feed lips */
-export function createMagazineGeometry(
-  width: number,
-  height: number,
-  depth: number
-): THREE.BufferGeometry {
-  const shape = new THREE.Shape();
-  const w = width / 2;
-  const h = height;
-  const curve = 0.01;
-  
-  // Magazine profile with slight curve at bottom
-  shape.moveTo(-w, 0);
-  shape.lineTo(-w, h - curve);
-  shape.quadraticCurveTo(-w, h, -w + curve, h);
-  shape.lineTo(w - curve, h);
-  shape.quadraticCurveTo(w, h, w, h - curve);
-  shape.lineTo(w, 0);
-  shape.quadraticCurveTo(w, -curve, w - curve, -curve);
-  shape.lineTo(-w + curve, -curve);
-  shape.quadraticCurveTo(-w, -curve, -w, 0);
-  
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: depth,
-    bevelEnabled: true,
-    bevelThickness: 0.002,
-    bevelSize: 0.002,
-    bevelSegments: 1
-  });
-  geo.translate(0, -h / 2, -depth / 2);
-  return geo;
+/** Rounded box centred at origin. */
+export function rbox(w: number, h: number, d: number, r = 0.002): THREE.BufferGeometry {
+  return new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2.01, h / 2.01, d / 2.01));
 }
 
-/** Create front/rear sight geometry */
-export function createSightGeometry(
-  type: 'front' | 'rear',
-  width: number = 0.01,
-  height: number = 0.015
-): THREE.BufferGeometry {
-  if (type === 'front') {
-    // Front sight - single post
-    const shape = new THREE.Shape();
-    shape.moveTo(-width/2, 0);
-    shape.lineTo(-width/2, height);
-    shape.lineTo(0, height + 0.003);
-    shape.lineTo(width/2, height);
-    shape.lineTo(width/2, 0);
-    shape.closePath();
-    
-    return new THREE.ExtrudeGeometry(shape, {
-      depth: 0.006,
-      bevelEnabled: false
-    });
-  } else {
-    // Rear sight - U-notch
-    const shape = new THREE.Shape();
-    const notchW = 0.004;
-    const notchH = 0.006;
-    
-    shape.moveTo(-width/2, 0);
-    shape.lineTo(-width/2, height);
-    shape.lineTo(-notchW/2, height);
-    shape.lineTo(-notchW/2, height - notchH);
-    shape.lineTo(notchW/2, height - notchH);
-    shape.lineTo(notchW/2, height);
-    shape.lineTo(width/2, height);
-    shape.lineTo(width/2, 0);
-    shape.closePath();
-    
-    return new THREE.ExtrudeGeometry(shape, {
-      depth: 0.008,
-      bevelEnabled: false
-    });
+/** Capsule from a to b (used for fingers / forearms). */
+export function capsuleBetween(a: THREE.Vector3, b: THREE.Vector3, r: number, rSeg = 8): THREE.BufferGeometry {
+  const dir = new THREE.Vector3().subVectors(b, a);
+  const len = Math.max(0.0001, dir.length());
+  const g = new THREE.CapsuleGeometry(r, len, 3, rSeg);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()));
+  g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+  return g;
+}
+
+/** Tapered capsule-like limb (cone with rounded ends) from a (radius ra) to b (radius rb). */
+export function limbBetween(a: THREE.Vector3, b: THREE.Vector3, ra: number, rb: number, seg = 10): THREE.BufferGeometry {
+  const dir = new THREE.Vector3().subVectors(b, a);
+  const len = dir.length();
+  const pts: THREE.Vector2[] = [];
+  const caps = 4;
+  for (let i = 0; i <= caps; i++) {
+    const t = (i / caps) * (Math.PI / 2);
+    pts.push(new THREE.Vector2(Math.sin(t) * ra, -Math.cos(t) * ra));
   }
+  for (let i = 0; i <= caps; i++) {
+    const t = (i / caps) * (Math.PI / 2);
+    pts.push(new THREE.Vector2(Math.cos(t) * rb, len + Math.sin(t) * rb));
+  }
+  const g = new THREE.LatheGeometry(pts, seg);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()));
+  g.translate(a.x, a.y, a.z);
+  return g;
 }
 
-/** Create low-poly hand/forearm geometry */
-export function createHandGeometry(): THREE.Group {
-  const hand = new THREE.Group();
-  
-  // Palm
-  const palmGeo = createRoundedBox(0.07, 0.025, 0.08, 0.008);
-  const palmMat = new THREE.MeshStandardMaterial({ color: 0x2a2a2a }); // Glove
-  const palm = new THREE.Mesh(palmGeo, palmMat);
-  hand.add(palm);
-  
-  // Fingers (simplified as 4 cylinders)
-  const fingerGeo = new THREE.CylinderGeometry(0.006, 0.005, 0.05, 6);
-  fingerGeo.rotateX(Math.PI / 2);
-  
-  const fingerPositions = [
-    { x: -0.022, y: 0, z: -0.06 },
-    { x: -0.008, y: 0, z: -0.065 },
-    { x: 0.008, y: 0, z: -0.065 },
-    { x: 0.022, y: 0, z: -0.06 },
-  ];
-  
-  for (const pos of fingerPositions) {
-    const finger = new THREE.Mesh(fingerGeo, palmMat);
-    finger.position.set(pos.x, pos.y, pos.z);
-    finger.rotation.x = 0.4; // Curved around grip
-    hand.add(finger);
+export interface Piece {
+  geo: THREE.BufferGeometry;
+  mat: THREE.Material;
+  pos?: [number, number, number];
+  rot?: [number, number, number];
+}
+
+/** Piece helper: geometry + material + optional transform. */
+export function pc(geo: THREE.BufferGeometry, mat: THREE.Material, pos?: [number, number, number], rot?: [number, number, number]): Piece {
+  return { geo, mat, pos, rot };
+}
+
+function prep(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  let out = g.index ? g.toNonIndexed() : g.clone();
+  if (!out.getAttribute('uv')) {
+    out.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(out.getAttribute('position').count * 2), 2));
   }
-  
-  // Thumb
-  const thumbGeo = new THREE.CylinderGeometry(0.007, 0.006, 0.04, 6);
-  const thumb = new THREE.Mesh(thumbGeo, palmMat);
-  thumb.position.set(0.04, 0.005, -0.02);
-  thumb.rotation.set(0.3, 0, 0.8);
-  hand.add(thumb);
-  
-  // Forearm (simple tapered cylinder)
-  const forearmGeo = new THREE.CylinderGeometry(0.025, 0.035, 0.12, 8);
-  const forearm = new THREE.Mesh(forearmGeo, palmMat);
-  forearm.position.set(0, 0, 0.1);
-  forearm.rotation.x = Math.PI / 2;
-  hand.add(forearm);
-  
-  return hand;
+  if (!out.getAttribute('normal')) out.computeVertexNormals();
+  for (const name of Object.keys(out.attributes)) {
+    if (name !== 'position' && name !== 'normal' && name !== 'uv') out.deleteAttribute(name);
+  }
+  out.clearGroups();
+  return out;
+}
+
+/**
+ * Merge pieces into a single mesh with one material group per distinct material.
+ * Pass outline=false for glowing/transparent parts.
+ */
+export function buildPart(pieces: Piece[], outline = true, name = ''): THREE.Mesh {
+  const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const m4 = new THREE.Matrix4();
+  for (const p of pieces) {
+    const g = prep(p.geo);
+    m4.compose(
+      new THREE.Vector3(...(p.pos ?? [0, 0, 0])),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(...(p.rot ?? [0, 0, 0]))),
+      new THREE.Vector3(1, 1, 1)
+    );
+    g.applyMatrix4(m4);
+    const list = byMat.get(p.mat) ?? [];
+    list.push(g);
+    byMat.set(p.mat, list);
+  }
+  const mats = [...byMat.keys()];
+  const merged = mats.map((m) => mergeGeometries(byMat.get(m)!, false)!);
+  const geo = merged.length === 1 ? merged[0] : mergeGeometries(merged, true)!;
+  const mesh = new THREE.Mesh(geo, mats.length === 1 ? mats[0] : mats);
+  mesh.name = name;
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  mesh.frustumCulled = false;
+  if (outline) addOutline(mesh);
+  return mesh;
 }
