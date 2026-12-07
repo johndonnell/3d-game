@@ -107,7 +107,9 @@ export function applyToonStyle(root: THREE.Object3D): void {
     } else {
       mesh.material = toToonMaterial(mesh.material);
     }
-    mesh.castShadow = true;
+    // Small parts (legs, eyes, antennae) add many shadow draw calls for little visual gain
+    mesh.geometry.computeBoundingSphere();
+    mesh.castShadow = (mesh.geometry.boundingSphere?.radius ?? 1) > 0.35;
     mesh.receiveShadow = true;
 
     const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;

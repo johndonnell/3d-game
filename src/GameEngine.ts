@@ -607,8 +607,12 @@ export class GameEngine {
             }
             mesh._lastHealth = health ? health.health : 0;
             
+            // Far-away grunts are tiny on screen: skip drawing and animating them
+            const GRUNT_VIEW_DISTANCE = 60;
+            mesh.visible = directionToPlayer.length() < GRUNT_VIEW_DISTANCE;
+
             // Update the procedural rig animation
-            updateGruntRig(mesh, deltaTime, gruntSpeed);
+            if (mesh.visible) updateGruntRig(mesh, deltaTime, gruntSpeed);
           } else if (ai.enemyType === 'SOLDIER') {
             // Floating snake - hover above ground with wave animation
             const mesh = (ai.entity as any).mesh;
