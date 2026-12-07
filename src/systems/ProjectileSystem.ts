@@ -1,26 +1,25 @@
 /**
- * ProjectileSystem - Manages all projectiles (player and enemy)
+ * ProjectileSystem - Manages all projectiles (player and enemy).
+ *
+ * Gameplay (speeds, damage, hit tests, swept wall test) lives here; every visual is
+ * delegated to the pooled FxSystem (src/effects). Projectiles have no meshes of their own:
+ * each frame they submit tracer/orb instances to FxSystem's batches, so firing allocates
+ * and disposes nothing on the GPU side.
  */
 
 import * as THREE from 'three';
-
-/** Free GPU memory of a short-lived effect (its geometry and materials are not shared). */
-function disposeDeep(root: THREE.Object3D): void {
-  root.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    mesh.geometry?.dispose();
-    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    for (const m of mats) m?.dispose();
-  });
-}
 import { Entity } from '../core/Entity';
 import { EntityManager } from '../core/EntityManager';
 import { HealthComponent } from '../components/HealthComponent';
 import { RenderSystem } from './RenderSystem';
 import { EntityType } from '../types';
 import { EnemyProjectile } from '../enemies/EnemyAI';
-import { findLevel, segmentHit, hasLineOfSight } from '../levels/ColliderCache';
+import { findLevel, segmentHit, hasLineOfSight, getStaticBoxes } from '../levels/ColliderCache';
+import { AcidDrop, FxSystem, IMPACT, ImpactStyle } from '../effects/FxSystem';
+import { Cell } from '../effects/FxTextures';
+
+type Vec3 = [number, number, number];
+type FxKind = 'pistol' | 'mg' | 'mgExplosive' | 'laser' | 'laserCharged';
 
 interface PlayerProjectile {
   position: THREE.Vector3;
@@ -31,21 +30,44 @@ interface PlayerProjectile {
   isExplosive?: boolean;
   explosionRadius?: number;
   lifetime?: number;
-  mesh?: THREE.Mesh;
   entity?: Entity;
+  // Visual state
+  fxKind?: FxKind;
+  fxOrigin?: THREE.Vector3;
+  fxTracer?: boolean;
+  fxSeed?: number;
+  fxAcc?: number;
+  fxStep?: number;
 }
+
+type EnemyShot = EnemyProjectile & { fxOrigin?: THREE.Vector3; fxAcc?: number; fxDrop?: AcidDrop | null; fxSeed?: number };
+
+const ACID = 0x00ff00;
+/** Every Nth machine gun round is a brighter tracer. */
+const MG_TRACER_EVERY = 3;
+
+const _prev = new THREE.Vector3();
+const _dir = new THREE.Vector3();
+const _p = new THREE.Vector3();
+const _n = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
 
 export class ProjectileSystem {
   private playerProjectiles: PlayerProjectile[];
-  private enemyProjectiles: EnemyProjectile[];
+  private enemyProjectiles: EnemyShot[];
   private entityManager: EntityManager;
   private renderSystem: RenderSystem;
+  readonly fx: FxSystem;
+  private mgCounter = 0;
+  private enemyStyles = new Map<number, ImpactStyle>();
+  private enemyPalette = new Map<number, { glow: Vec3; core: Vec3 }>();
 
   constructor(entityManager: EntityManager, renderSystem: RenderSystem) {
     this.playerProjectiles = [];
     this.enemyProjectiles = [];
     this.entityManager = entityManager;
     this.renderSystem = renderSystem;
+    this.fx = new FxSystem(renderSystem.scene, renderSystem.camera);
   }
 
   addPlayerProjectile(projectile: any, mode: 'primary' | 'secondary', weaponId?: string): void {
@@ -64,175 +86,206 @@ export class ProjectileSystem {
         projectile.damage = 50; // Higher damage for explosive
       }
 
-      this.createPlayerProjectileVisual(projectile, mode, weaponId);
+      this.initProjectileVisual(projectile, mode, weaponId);
       this.playerProjectiles.push(projectile);
     }
 
   addEnemyProjectile(projectile: EnemyProjectile): void {
-    this.createEnemyProjectileVisual(projectile);
-    this.enemyProjectiles.push(projectile);
+    const shot = projectile as EnemyShot;
+    shot.fxOrigin = shot.position.clone();
+    shot.fxAcc = 0;
+    shot.fxSeed = Math.random() * 10;
+    shot.fxDrop = shot.color === ACID ? this.fx.acquireDrop() : null;
+    this.enemyProjectiles.push(shot);
   }
 
   update(deltaTime: number, player: Entity | null): void {
+    this.fx.begin(deltaTime);
     this.updatePlayerProjectiles(deltaTime);
     this.updateEnemyProjectiles(deltaTime, player);
+    this.fx.finish(deltaTime);
   }
 
-  private createPlayerProjectileVisual(projectile: PlayerProjectile, mode: 'primary' | 'secondary', weaponId?: string): void {
-      const projectileEntity = this.entityManager.createEntity(EntityType.PROJECTILE);
-      projectileEntity.position.copy(projectile.position);
+  // ---------------------------------------------------------------- player visuals
 
-      let geometry: THREE.BufferGeometry;
-      let material: THREE.Material;
+  private initProjectileVisual(projectile: PlayerProjectile, mode: 'primary' | 'secondary', weaponId?: string): void {
+    const projectileEntity = this.entityManager.createEntity(EntityType.PROJECTILE);
+    projectileEntity.position.copy(projectile.position);
+    projectile.entity = projectileEntity;
 
-      // Laser gun - bright energy projectiles
-      if (weaponId === 'laser-gun') {
-        if (mode === 'secondary') {
-          // Charged shot - large cyan sphere
-          geometry = new THREE.SphereGeometry(0.5, 16, 16);
-          material = new THREE.MeshStandardMaterial({
-            color: 0x00ffff,
-            emissive: 0x00ffff,
-            emissiveIntensity: 3
-          });
-        } else {
-          // Primary laser - small bright red beam
-          geometry = new THREE.SphereGeometry(0.15, 8, 8);
-          material = new THREE.MeshStandardMaterial({
-            color: 0xff0000,
-            emissive: 0xff0000,
-            emissiveIntensity: 3
-          });
+    let kind: FxKind = 'pistol';
+    if (weaponId === 'laser-gun') kind = mode === 'secondary' ? 'laserCharged' : 'laser';
+    else if (weaponId === 'machinegun') kind = mode === 'secondary' ? 'mgExplosive' : 'mg';
+
+    projectile.fxKind = kind;
+    projectile.fxOrigin = projectile.position.clone();
+    projectile.fxSeed = Math.random() * 10;
+    projectile.fxAcc = 0;
+    projectile.fxStep = 0;
+    projectile.fxTracer = kind === 'mg' && ++this.mgCounter % MG_TRACER_EVERY === 0;
+  }
+
+  /** Submit this frame's tracer / beam / orb for a live shot. `head` is where it is now. */
+  private drawPlayerProjectile(p: PlayerProjectile, prev: THREE.Vector3, head: THREE.Vector3): void {
+    const speed = p.velocity.length();
+    if (speed < 1e-6 || !p.fxOrigin) return;
+    _dir.copy(p.velocity).divideScalar(speed);
+    const fx = this.fx;
+    const camDist = head.distanceTo(this.renderSystem.camera.position);
+    const fromOrigin = head.distanceTo(p.fxOrigin);
+    const taper = Math.min(1, 0.25 + fromOrigin / 8); // emerges thin from the muzzle
+    const seed = p.fxSeed ?? 0;
+    const kind = p.fxKind ?? 'pistol';
+
+    switch (kind) {
+      case 'pistol':
+      case 'mg': {
+        const mg = kind === 'mg';
+        const tracer = !!p.fxTracer;
+        const len = Math.min(mg ? (tracer ? 5 : 2.8) : 3.4, fromOrigin);
+        if (len < 0.05) return;
+        const base = mg ? (tracer ? 0.055 : 0.04) : 0.06;
+        // Keep distant tracers at least ~1px wide so they never vanish
+        const w = Math.max(base * taper, camDist * 0.0022);
+        const c: Vec3 = tracer ? [3.4, 2.3, 0.8] : mg ? [2.8, 1.35, 0.35] : [2.7, 1.6, 0.5];
+        fx.streaks.push(head.x - _dir.x * len, head.y - _dir.y * len, head.z - _dir.z * len, head.x, head.y, head.z, w, tracer ? 4.2 : 2.6, c[0], c[1], c[2], 1);
+        if (tracer) fx.blobs.push(head.x, head.y, head.z, Math.max(0.16 * taper, camDist * 0.012), 3.2, 2.2, 0.9, 0.85, 0, Cell.Glow);
+        return;
+      }
+
+      case 'laser': {
+        const len = Math.min(5, fromOrigin + 0.3);
+        const w = Math.max(0.075 * taper, camDist * 0.0032);
+        fx.streaks.push(head.x - _dir.x * len, head.y - _dir.y * len, head.z - _dir.z * len, head.x, head.y, head.z, w, 3.6, 3.0, 0.16, 0.1, 1, 0.8, seed);
+        fx.blobs.push(head.x, head.y, head.z, Math.max(0.85 * taper, camDist * 0.02), 2.6, 0.2, 0.14, 0.6, 0, Cell.Glow);
+        fx.blobs.push(head.x, head.y, head.z, Math.max(0.2 * taper, camDist * 0.006), 4, 3, 2.8, 1, 0, Cell.Disc);
+        this.trail(p, prev, head, 0.9, this.emitLaserTrail);
+        return;
+      }
+
+      case 'laserCharged': {
+        const pulse = 1 + 0.12 * Math.sin(fx.time * 22 + seed) + 0.05 * Math.sin(fx.time * 51 + seed * 3);
+        const len = Math.min(3.6, fromOrigin);
+        if (len > 0.05) fx.streaks.push(head.x - _dir.x * len, head.y - _dir.y * len, head.z - _dir.z * len, head.x, head.y, head.z, 0.2 * taper + 0.04, 1.5, 0.2, 1.6, 2.4, 0.7, 0.5, seed);
+        fx.blobs.push(head.x, head.y, head.z, 2.0 * pulse * taper, 0.1, 0.8, 1.4, 0.25, 0, Cell.Glow);
+        fx.blobs.push(head.x, head.y, head.z, 1.3 * pulse * taper, 0.3, 1.9, 2.6, 0.75, 0, Cell.Glow);
+        fx.blobs.push(head.x, head.y, head.z, 1.1 * pulse, 0.5, 2.2, 3, 0.45, fx.time * 3 + seed, Cell.Star);
+        fx.blobs.push(head.x, head.y, head.z, 0.5 * pulse * taper, 3.5, 4, 4, 1, 0, Cell.Disc);
+        this.trail(p, prev, head, 0.3, this.emitOrbTrail);
+        return;
+      }
+
+      case 'mgExplosive': {
+        const len = Math.min(2.6, fromOrigin);
+        if (len > 0.05) fx.streaks.push(head.x - _dir.x * len, head.y - _dir.y * len, head.z - _dir.z * len, head.x, head.y, head.z, 0.17, 1.5, 2.4, 0.9, 0.2, 0.7, 0.3, seed);
+        fx.blobs.push(head.x, head.y, head.z, 2.3 * taper, 2.2, 0.8, 0.2, 0.55, 0, Cell.Glow);
+        fx.blobs.push(head.x, head.y, head.z, 0.95 * taper, 3.2, 2, 0.8, 0.95, fx.time * 5 + seed, Cell.Fire);
+        fx.blobs.push(head.x, head.y, head.z, 0.4 * taper, 4, 3.4, 2.4, 1, 0, Cell.Disc);
+        this.trail(p, prev, head, 0.35, this.emitFireTrail);
+        return;
+      }
+    }
+  }
+
+  // Pre-bound trail emitters (no per-frame closure allocation)
+  private emitLaserTrail = (x: number, y: number, z: number): void => {
+    this.fx.trailGlow(x, y, z, 0.24, [2.2, 0.16, 0.1], 0.25, 0.6, 0.3);
+  };
+  private emitOrbTrail = (x: number, y: number, z: number, n: number): void => {
+    this.fx.trailGlow(x, y, z, 0.62, [0.3, 1.8, 2.4], 0.4, 0.7, 0.6);
+    if (n % 2 === 0) this.fx.trailSpark(x, y, z, [0.8, 2.6, 3.2], 3);
+  };
+  private emitFireTrail = (x: number, y: number, z: number, n: number): void => {
+    this.fx.trailGlow(x, y, z, 0.5, [2.4, 0.9, 0.2], 0.3, 0.7, 0.4);
+    this.fx.trailSmoke(x, y, z, 0.25, 0.35);
+    if (n % 3 === 0) this.fx.trailSpark(x, y, z, [3.2, 1.5, 0.4], 2.5, 8);
+  };
+
+  /** Emit `fn` at fixed spacing along prev -> head (carrying the remainder across frames). */
+  private trail(p: { fxAcc?: number; fxStep?: number }, prev: THREE.Vector3, head: THREE.Vector3, spacing: number, fn: (x: number, y: number, z: number, n: number) => void): void {
+    const d = prev.distanceTo(head);
+    if (d < 1e-6) return;
+    let acc = (p.fxAcc ?? 0) + d;
+    let n = p.fxStep ?? 0;
+    let guard = 0;
+    while (acc >= spacing && guard++ < 8) {
+      acc -= spacing;
+      const t = (d - acc) / d;
+      fn(prev.x + (head.x - prev.x) * t, prev.y + (head.y - prev.y) * t, prev.z + (head.z - prev.z) * t, n++);
+    }
+    p.fxAcc = guard >= 8 ? 0 : acc;
+    p.fxStep = n;
+  }
+
+  private impactStyleFor(p: PlayerProjectile): ImpactStyle {
+    switch (p.fxKind) {
+      case 'laser': return IMPACT.laser;
+      case 'laserCharged': return IMPACT.plasma;
+      case 'mg': return IMPACT.bulletMg;
+      default: return IMPACT.bullet;
+    }
+  }
+
+  /** Surface normal at a swept hit point (floor, or the face of the box that was hit). */
+  private surfaceNormal(point: THREE.Vector3, travelDir: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    if (point.y <= 0.002) return out.copy(UP);
+    const level = findLevel(this.renderSystem.scene);
+    let best = 0.06;
+    let found = false;
+    if (level) {
+      for (const b of getStaticBoxes(level)) {
+        if (point.x < b.min.x - best || point.x > b.max.x + best || point.y < b.min.y - best || point.y > b.max.y + best || point.z < b.min.z - best || point.z > b.max.z + best) continue;
+        const faces: Array<[number, number, number, number]> = [
+          [Math.abs(point.x - b.min.x), -1, 0, 0], [Math.abs(point.x - b.max.x), 1, 0, 0],
+          [Math.abs(point.y - b.min.y), 0, -1, 0], [Math.abs(point.y - b.max.y), 0, 1, 0],
+          [Math.abs(point.z - b.min.z), 0, 0, -1], [Math.abs(point.z - b.max.z), 0, 0, 1],
+        ];
+        for (const f of faces) {
+          if (f[0] < best) {
+            best = f[0];
+            out.set(f[1], f[2], f[3]);
+            found = true;
+          }
         }
       }
-      // Machine gun explosive (secondary)
-      else if (weaponId === 'machinegun' && mode === 'secondary') {
-        geometry = new THREE.SphereGeometry(0.4, 16, 16);
-        material = new THREE.MeshStandardMaterial({
-          color: 0xff6600,
-          emissive: 0xff6600,
-          emissiveIntensity: 2
-        });
-      }
-      // Pistol and Machine Gun bullets
-      else {
-        geometry = new THREE.CylinderGeometry(0.05, 0.05, 0.2, 8);
-        material = new THREE.MeshStandardMaterial({
-          color: 0x000000,
-          metalness: 0.9,
-          roughness: 0.1
-        });
-      }
-
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.copy(projectile.position);
-      mesh.renderOrder = 1;
-
-      this.renderSystem.addToScene(mesh);
-
-      projectile.mesh = mesh;
-      projectile.entity = projectileEntity;
     }
-
-  private createEnemyProjectileVisual(projectile: EnemyProjectile): void {
-    // Create teardrop/raindrop shape for acid projectiles
-    let geometry: THREE.BufferGeometry;
-    
-    if (projectile.color === 0x00ff00) {
-      // Green acid - teardrop shape oriented towards direction of travel
-      const dropGroup = new THREE.Group();
-      
-      // Top sphere part (rounded end - faces forward toward player)
-      const sphereGeometry = new THREE.SphereGeometry(0.15, 8, 8, 0, Math.PI * 2, 0, Math.PI / 2);
-      const sphereMesh = new THREE.Mesh(sphereGeometry, new THREE.MeshStandardMaterial({
-        color: projectile.color,
-        emissive: projectile.color,
-        emissiveIntensity: 2,
-        transparent: true,
-        opacity: 0.9
-      }));
-      // No rotation - rounded part naturally faces forward (positive Z)
-      dropGroup.add(sphereMesh);
-      
-      // Bottom cone part (pointed end - faces backward away from player)
-      const coneGeometry = new THREE.ConeGeometry(0.15, 0.3, 8);
-      const coneMesh = new THREE.Mesh(coneGeometry, new THREE.MeshStandardMaterial({
-        color: projectile.color,
-        emissive: projectile.color,
-        emissiveIntensity: 2,
-        transparent: true,
-        opacity: 0.9
-      }));
-      coneMesh.position.z = -0.15; // Position behind the sphere (negative Z)
-      coneMesh.rotation.x = Math.PI / 2; // Point backward along negative Z axis
-      dropGroup.add(coneMesh);
-      
-      // Orient the droplet to face the direction of travel
-      if (projectile.velocity.length() > 0) {
-        const direction = projectile.velocity.clone().normalize();
-        
-        // Calculate rotation to align droplet with velocity
-        // The droplet points along +Z by default, so we need to rotate it
-        const targetQuaternion = new THREE.Quaternion();
-        const up = new THREE.Vector3(0, 1, 0);
-        const matrix = new THREE.Matrix4();
-        matrix.lookAt(new THREE.Vector3(0, 0, 0), direction, up);
-        targetQuaternion.setFromRotationMatrix(matrix);
-        
-        dropGroup.quaternion.copy(targetQuaternion);
-      }
-      
-      dropGroup.position.copy(projectile.position);
-      dropGroup.renderOrder = 1;
-      
-      this.renderSystem.addToScene(dropGroup);
-      projectile.mesh = dropGroup as any;
-    } else {
-      // Other enemy projectiles - regular sphere
-      geometry = new THREE.SphereGeometry(0.15, 8, 8);
-      const material = new THREE.MeshStandardMaterial({
-        color: projectile.color,
-        emissive: projectile.color,
-        emissiveIntensity: 2
-      });
-
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.copy(projectile.position);
-      mesh.renderOrder = 1;
-
-      this.renderSystem.addToScene(mesh);
-      projectile.mesh = mesh;
-    }
+    if (!found || out.dot(travelDir) > 0) out.copy(travelDir).negate();
+    return out;
   }
+
+  // ---------------------------------------------------------------- player update
 
   private updatePlayerProjectiles(deltaTime: number): void {
     for (let i = this.playerProjectiles.length - 1; i >= 0; i--) {
       const projectile = this.playerProjectiles[i];
 
       // Update position
-      const prev = projectile.position.clone();
-      projectile.position.add(projectile.velocity.clone().multiplyScalar(deltaTime));
+      const prev = _prev.copy(projectile.position);
+      projectile.position.addScaledVector(projectile.velocity, deltaTime);
 
       // Walls and cover stop shots (swept test, so fast shots cannot tunnel through)
       const wallHit = this.hitWorld(prev, projectile.position);
       if (wallHit) {
         projectile.position.copy(wallHit);
+        this.drawPlayerProjectile(projectile, prev, wallHit); // tracer reaches the wall
+        _dir.copy(projectile.velocity).normalize();
+        const normal = this.surfaceNormal(wallHit, _dir, _n);
         if (projectile.isExplosive && projectile.explosionRadius) {
           // Pull back slightly so the blast starts on the near side of the wall
           const back = prev.clone().sub(wallHit).normalize().multiplyScalar(0.3);
-          this.createExplosion(wallHit.clone().add(back), projectile.explosionRadius, projectile.damage);
+          this.createExplosion(wallHit.clone().add(back), projectile.explosionRadius, projectile.damage, normal);
+        } else {
+          const s = this.impactStyleFor(projectile);
+          this.fx.impact(wallHit.x, wallHit.y, wallHit.z, normal.x, normal.y, normal.z, s, true);
         }
         this.removePlayerProjectile(i);
         continue;
       }
 
-      if (projectile.mesh) {
-        projectile.mesh.position.copy(projectile.position);
-      }
-
       // Check collision with enemies
       const hitEnemy = this.checkProjectileEnemyCollision(projectile);
       if (hitEnemy) {
+        this.drawPlayerProjectile(projectile, prev, projectile.position);
         // Handle explosive projectiles
         if (projectile.isExplosive && projectile.explosionRadius) {
           this.createExplosion(projectile.position, projectile.explosionRadius, projectile.damage);
@@ -242,11 +295,16 @@ export class ProjectileSystem {
           if (enemyHealth) {
             enemyHealth.takeDamage(projectile.damage);
           }
+          _n.copy(projectile.velocity).normalize().negate();
+          const energy = projectile.fxKind === 'laser' || projectile.fxKind === 'laserCharged';
+          this.fx.impact(projectile.position.x, projectile.position.y, projectile.position.z, _n.x, _n.y, _n.z, energy ? this.impactStyleFor(projectile) : IMPACT.flesh, false);
         }
 
         this.removePlayerProjectile(i);
         continue;
       }
+
+      this.drawPlayerProjectile(projectile, prev, projectile.position);
 
       // Update lifetime
       if (projectile.lifetime !== undefined) {
@@ -264,33 +322,10 @@ export class ProjectileSystem {
     }
   }
 
-  private createExplosion(position: THREE.Vector3, radius: number, damage: number): void {
-    // Create visual explosion effect
-    const explosionGeometry = new THREE.SphereGeometry(radius, 16, 16);
-    const explosionMaterial = new THREE.MeshBasicMaterial({
-      color: 0xff6600,
-      transparent: true,
-      opacity: 0.6
-    });
-    const explosionMesh = new THREE.Mesh(explosionGeometry, explosionMaterial);
-    explosionMesh.position.copy(position);
-    this.renderSystem.addToScene(explosionMesh);
-
-    // Animate explosion (expand and fade)
-    let scale = 0.1;
-    const animateExplosion = () => {
-      scale += 0.15;
-      explosionMesh.scale.setScalar(scale);
-      explosionMaterial.opacity = Math.max(0, 0.6 - scale * 0.3);
-
-      if (scale < 2) {
-        requestAnimationFrame(animateExplosion);
-      } else {
-        this.renderSystem.removeFromScene(explosionMesh);
-        disposeDeep(explosionMesh);
-      }
-    };
-    animateExplosion();
+  private createExplosion(position: THREE.Vector3, radius: number, damage: number, surfaceNormal?: THREE.Vector3): void {
+    // Visual: flash, fireball, smoke, shockwave, embers, scorch (all pooled)
+    if (surfaceNormal) this.fx.explosion(position.x, position.y, position.z, radius, surfaceNormal.x, surfaceNormal.y, surfaceNormal.z, true);
+    else this.fx.explosion(position.x, position.y, position.z, radius);
 
     // Damage all enemies within explosion radius
     const enemies = this.entityManager.getEntitiesByType(EntityType.ENEMY);
@@ -308,6 +343,67 @@ export class ProjectileSystem {
     }
   }
 
+  // ---------------------------------------------------------------- enemy shots
+
+  private paletteFor(color: number): { glow: Vec3; core: Vec3 } {
+    let pal = this.enemyPalette.get(color);
+    if (!pal) {
+      const glow = this.fx.rgb(color, 2.6);
+      const core = glow.map((v) => 1.2 + v * 0.5) as Vec3;
+      pal = { glow, core };
+      this.enemyPalette.set(color, pal);
+    }
+    return pal;
+  }
+
+  private styleFor(color: number): ImpactStyle {
+    let s = this.enemyStyles.get(color);
+    if (!s) {
+      const { glow, core } = this.paletteFor(color);
+      const heat = this.fx.rgb(color, 2.2);
+      s = {
+        spark: glow, flash: core, sparks: color === ACID ? 9 : 7, speed: color === ACID ? 5 : 6, gravity: 5,
+        drops: color === ACID, smoke: 0, ring: false, scale: 0.7,
+        decalCell: Cell.Scorch, decalSize: color === ACID ? 0.5 : 0.36, heat, decalHold: 8,
+      };
+      this.enemyStyles.set(color, s);
+    }
+    return s;
+  }
+
+  private emitEnemyTrail = (x: number, y: number, z: number): void => {
+    this.fx.trailGlow(x, y, z, 0.3, this.curGlow, 0.3, 0.55, 0.2);
+  };
+  private emitAcidTrail = (x: number, y: number, z: number): void => {
+    this.fx.trailDroplet(x, y, z, 0.075, this.curGlow);
+  };
+  private curGlow: Vec3 = [0, 1, 0];
+
+  private drawEnemyShot(p: EnemyShot, prev: THREE.Vector3, head: THREE.Vector3): void {
+    const speed = p.velocity.length();
+    if (speed < 1e-6 || !p.fxOrigin) return;
+    _dir.copy(p.velocity).divideScalar(speed);
+    const fx = this.fx;
+    const { glow, core } = this.paletteFor(p.color);
+    const camDist = head.distanceTo(this.renderSystem.camera.position);
+    const tailLen = Math.min(p.color === ACID ? 1.3 : 1.8, head.distanceTo(p.fxOrigin));
+    this.curGlow = glow;
+
+    if (p.color === ACID) {
+      // Glossy teardrop mesh (pooled) + soft glow + dripping trail
+      if (p.fxDrop) fx.placeDrop(p.fxDrop, head.x, head.y, head.z, _dir.x, _dir.y, _dir.z);
+      if (tailLen > 0.05) fx.streaks.push(head.x - _dir.x * tailLen, head.y - _dir.y * tailLen, head.z - _dir.z * tailLen, head.x, head.y, head.z, Math.max(0.055, camDist * 0.002), 0.9, 0.35, 2.4, 0.2, 0.65, 0.2, p.fxSeed ?? 0);
+      fx.blobs.push(head.x, head.y, head.z, 0.8, 0.3, 2.2, 0.2, 0.32, 0, Cell.Glow);
+      this.trail(p, prev, head, 0.45, this.emitAcidTrail);
+    } else {
+      if (tailLen > 0.05) fx.streaks.push(head.x - _dir.x * tailLen, head.y - _dir.y * tailLen, head.z - _dir.z * tailLen, head.x, head.y, head.z, Math.max(0.07, camDist * 0.002), 1.3, glow[0], glow[1], glow[2], 0.7, 0.3, p.fxSeed ?? 0);
+      fx.blobs.push(head.x, head.y, head.z, Math.max(0.85, camDist * 0.014), glow[0], glow[1], glow[2], 0.6, 0, Cell.Glow);
+      fx.blobs.push(head.x, head.y, head.z, 0.55, glow[0], glow[1], glow[2], 0.35, fx.time * 4 + (p.fxSeed ?? 0), Cell.Star);
+      fx.blobs.push(head.x, head.y, head.z, 0.26, core[0], core[1], core[2], 1, 0, Cell.Disc);
+      this.trail(p, prev, head, 0.45, this.emitEnemyTrail);
+    }
+  }
+
   private updateEnemyProjectiles(deltaTime: number, player: Entity | null): void {
     if (!player) return;
 
@@ -315,28 +411,17 @@ export class ProjectileSystem {
       const projectile = this.enemyProjectiles[i];
 
       // Update position
-      const prev = projectile.position.clone();
-      projectile.position.add(projectile.velocity.clone().multiplyScalar(deltaTime));
+      const prev = _prev.copy(projectile.position);
+      projectile.position.addScaledVector(projectile.velocity, deltaTime);
 
       // Walls and cover stop enemy shots too
-      if (this.hitWorld(prev, projectile.position)) {
+      const wallHit = this.hitWorld(prev, projectile.position);
+      if (wallHit) {
+        _dir.copy(projectile.velocity).normalize();
+        const normal = this.surfaceNormal(wallHit, _dir, _n);
+        this.fx.impact(wallHit.x, wallHit.y, wallHit.z, normal.x, normal.y, normal.z, this.styleFor(projectile.color), true);
         this.removeEnemyProjectile(i);
         continue;
-      }
-
-      if (projectile.mesh) {
-        projectile.mesh.position.copy(projectile.position);
-        
-        // Update rotation for droplet projectiles to face direction of travel
-        if (projectile.color === 0x00ff00 && projectile.velocity.length() > 0) {
-          const direction = projectile.velocity.clone().normalize();
-          const targetQuaternion = new THREE.Quaternion();
-          const up = new THREE.Vector3(0, 1, 0);
-          const matrix = new THREE.Matrix4();
-          matrix.lookAt(new THREE.Vector3(0, 0, 0), direction, up);
-          targetQuaternion.setFromRotationMatrix(matrix);
-          projectile.mesh.quaternion.copy(targetQuaternion);
-        }
       }
 
       // Check collision with player
@@ -347,9 +432,13 @@ export class ProjectileSystem {
           playerHealth.takeDamage(projectile.damage);
         }
 
+        _n.copy(projectile.velocity).normalize().negate();
+        this.fx.impact(projectile.position.x, projectile.position.y, projectile.position.z, _n.x, _n.y, _n.z, this.styleFor(projectile.color), false);
         this.removeEnemyProjectile(i);
         continue;
       }
+
+      this.drawEnemyShot(projectile, prev, projectile.position);
 
       // Update lifetime
       projectile.lifetime -= deltaTime;
@@ -406,10 +495,6 @@ export class ProjectileSystem {
   private removePlayerProjectile(index: number): void {
     const projectile = this.playerProjectiles[index];
 
-    if (projectile.mesh) {
-      this.renderSystem.removeFromScene(projectile.mesh);
-      disposeDeep(projectile.mesh);
-    }
     if (projectile.entity) {
       this.entityManager.destroyEntity(projectile.entity.id);
     }
@@ -420,107 +505,19 @@ export class ProjectileSystem {
   private removeEnemyProjectile(index: number): void {
     const projectile = this.enemyProjectiles[index];
 
-    if (projectile.mesh) {
-      this.renderSystem.removeFromScene(projectile.mesh);
-      disposeDeep(projectile.mesh);
+    if (projectile.fxDrop) {
+      this.fx.releaseDrop(projectile.fxDrop);
+      projectile.fxDrop = null;
     }
 
     this.enemyProjectiles.splice(index, 1);
   }
 
   createMuzzleFlash(position: THREE.Vector3, mode: 'primary' | 'secondary', weaponId?: string): void {
-    let color: number;
-    let size: number;
-
-    // Weapon-specific muzzle flash colors
-    if (weaponId === 'laser-gun') {
-      color = mode === 'secondary' ? 0x00ffff : 0xff0000; // Cyan for charged, red for primary
-      size = mode === 'secondary' ? 0.2 : 0.1;
-      
-      // Spherical flash for laser gun
-      const flashGeometry = new THREE.SphereGeometry(size, 8, 8);
-      const flashMaterial = new THREE.MeshBasicMaterial({
-        color: color,
-        transparent: true,
-        opacity: 0.8
-      });
-      const flash = new THREE.Mesh(flashGeometry, flashMaterial);
-      flash.position.copy(position);
-      this.renderSystem.addToScene(flash);
-
-      setTimeout(() => {
-        this.renderSystem.removeFromScene(flash);
-        disposeDeep(flash);
-      }, 50);
-    } else {
-      // Star-shaped flash for pistol and machine gun
-      color = weaponId === 'machinegun' && mode === 'secondary' ? 0xff6600 : 0xffffff;
-      size = mode === 'secondary' ? 0.15 : 0.08;
-      
-      const starFlash = this.createStarFlash(color, size);
-      starFlash.position.copy(position);
-      
-      // Rotate randomly for variety
-      starFlash.rotation.z = Math.random() * Math.PI * 2;
-      
-      this.renderSystem.addToScene(starFlash);
-
-      setTimeout(() => {
-        this.renderSystem.removeFromScene(starFlash);
-        disposeDeep(starFlash);
-      }, 50);
-    }
-  }
-
-  private createStarFlash(color: number, size: number): THREE.Group {
-    const flashGroup = new THREE.Group();
-    
-    // Create star shape with multiple rays
-    const rayCount = 8;
-    const rayLength = size * 2;
-    const rayWidth = size * 0.3;
-    
-    for (let i = 0; i < rayCount; i++) {
-      const angle = (i / rayCount) * Math.PI * 2;
-      
-      // Create elongated diamond/ray shape
-      const rayShape = new THREE.Shape();
-      rayShape.moveTo(0, 0);
-      rayShape.lineTo(rayWidth / 2, rayLength * 0.3);
-      rayShape.lineTo(0, rayLength);
-      rayShape.lineTo(-rayWidth / 2, rayLength * 0.3);
-      rayShape.closePath();
-      
-      const rayGeometry = new THREE.ShapeGeometry(rayShape);
-      const rayMaterial = new THREE.MeshBasicMaterial({
-        color: color,
-        transparent: true,
-        opacity: 0.9,
-        side: THREE.DoubleSide
-      });
-      
-      const ray = new THREE.Mesh(rayGeometry, rayMaterial);
-      ray.rotation.z = angle;
-      flashGroup.add(ray);
-    }
-    
-    // Add bright center circle
-    const centerGeometry = new THREE.CircleGeometry(size * 0.5, 16);
-    const centerMaterial = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 1.0
-    });
-    const center = new THREE.Mesh(centerGeometry, centerMaterial);
-    flashGroup.add(center);
-    
-    // Set render order
-    flashGroup.traverse((child) => {
-      if (child instanceof THREE.Mesh) {
-        child.renderOrder = 1000;
-      }
-    });
-    
-    return flashGroup;
+    const style =
+      weaponId === 'laser-gun' ? (mode === 'secondary' ? 'laserCharged' : 'laser')
+      : weaponId === 'machinegun' ? (mode === 'secondary' ? 'launcher' : 'machinegun')
+      : 'bullet';
+    this.fx.muzzleFlash(position.x, position.y, position.z, style);
   }
 }
