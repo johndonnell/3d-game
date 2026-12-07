@@ -1,160 +1,99 @@
 /**
- * HealthDisplay - Displays player health with visual bar
+ * HealthDisplay - Segmented health bar with a trailing damage "ghost" and optional armour row.
+ * Look and animation live in the #hud stylesheet (index.html); this only toggles
+ * data attributes, transforms and text when values change.
  */
 
-import { HUDElement } from './HUDElement';
-import { HUDStyles } from './HUDStyles';
+import { HUDElement, h, flash } from './HUDElement';
 
 export interface HealthData {
   current: number;
   max: number;
+  armor?: number;
+  maxArmor?: number;
+}
+
+export type HealthState = 'ok' | 'warn' | 'low';
+
+const CROSS_ICON =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 2h6v7h7v6h-7v7H9v-7H2V9h7z"/></svg>';
+const SHIELD_ICON =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2 20 5v6c0 5-3.4 9.3-8 11-4.6-1.7-8-6-8-11V5z"/></svg>';
+
+export function healthState(percent: number): HealthState {
+  return percent > 0.6 ? 'ok' : percent > 0.3 ? 'warn' : 'low';
 }
 
 export class HealthDisplay extends HUDElement {
-  private healthBar: HTMLDivElement;
-  private healthBarFill: HTMLDivElement;
-  private healthText: HTMLSpanElement;
-  private healthIcon: HTMLDivElement;
+  private num = h('div', 'hh-num');
+  private fill = h('i', 'fill');
+  private ghost = h('i', 'ghost');
+  private armorRow = h('div', 'hh-armor');
+  private armorFill = h('i', 'fill');
+  private armorNum = h('span', 'hh-armor-num');
+
+  private lastCurrent = NaN;
+  private lastPercent = 1;
+  private lastArmor = NaN;
+  private lastMaxArmor = NaN;
 
   constructor() {
     super();
-    this.setupContainer();
-    this.healthIcon = this.createHealthIcon();
-    this.healthBar = this.createHealthBar();
-    this.healthBarFill = this.createHealthBarFill();
-    this.healthText = this.createHealthText();
-    
-    this.healthBar.appendChild(this.healthBarFill);
-    this.healthBar.appendChild(this.healthText);
-    
-    const contentWrapper = this.createContentWrapper();
-    contentWrapper.appendChild(this.healthIcon);
-    contentWrapper.appendChild(this.healthBar);
-    
-    this.container.appendChild(contentWrapper);
-  }
+    this.container.className = 'hud-health';
+    this.container.dataset.state = 'ok';
 
-  private setupContainer(): void {
-    this.container.style.cssText = `
-      position: absolute;
-      bottom: ${HUDStyles.positions.bottomLeft.bottom};
-      left: ${HUDStyles.positions.bottomLeft.left};
-      animation: ${HUDStyles.animations.slideIn};
-    `;
-  }
+    // Armour row (hidden until the entity has armour capacity)
+    const shield = h('span', 'hh-armor-icon');
+    shield.innerHTML = SHIELD_ICON;
+    const armorBar = h('div', 'seg-bar');
+    armorBar.appendChild(this.armorFill);
+    this.armorRow.append(shield, armorBar, this.armorNum);
+    this.armorRow.hidden = true;
 
-  private createContentWrapper(): HTMLDivElement {
-    const wrapper = document.createElement('div');
-    wrapper.style.cssText = `
-      display: flex;
-      align-items: center;
-      gap: ${HUDStyles.spacing.medium};
-      background: ${HUDStyles.colors.backgroundGradient};
-      padding: ${HUDStyles.spacing.large};
-      border: ${HUDStyles.borders.width} ${HUDStyles.borders.style} ${HUDStyles.colors.accent};
-      border-radius: ${HUDStyles.spacing.small};
-      box-shadow: ${HUDStyles.shadows.box}, ${HUDStyles.shadows.glow};
-      backdrop-filter: blur(10px);
-    `;
-    return wrapper;
-  }
+    // Main panel
+    const panel = h('div', 'hud-panel hh-panel');
+    const inner = h('div', 'hud-unskew');
+    const icon = h('div', 'hh-icon');
+    icon.innerHTML = CROSS_ICON;
+    const col = h('div', 'hh-col');
+    const bar = h('div', 'seg-bar');
+    bar.append(this.ghost, this.fill);
+    col.append(h('div', 'hh-label', 'VITALS'), bar);
+    inner.append(icon, this.num, col);
+    panel.appendChild(inner);
 
-  private createHealthIcon(): HTMLDivElement {
-    const icon = document.createElement('div');
-    icon.innerHTML = '❤';
-    icon.style.cssText = `
-      font-size: ${HUDStyles.fonts.sizes.huge};
-      color: ${HUDStyles.colors.danger};
-      text-shadow: ${HUDStyles.shadows.textDanger};
-      filter: drop-shadow(0 0 10px ${HUDStyles.colors.danger});
-      line-height: 1;
-    `;
-    return icon;
-  }
-
-  private createHealthBar(): HTMLDivElement {
-    const bar = document.createElement('div');
-    bar.style.cssText = `
-      width: 250px;
-      height: 32px;
-      background: rgba(0, 0, 0, 0.6);
-      border: 1px ${HUDStyles.borders.style} rgba(255, 255, 255, 0.2);
-      border-radius: ${HUDStyles.borders.radius};
-      position: relative;
-      overflow: hidden;
-      box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.8);
-    `;
-    return bar;
-  }
-
-  private createHealthBarFill(): HTMLDivElement {
-    const fill = document.createElement('div');
-    fill.style.cssText = `
-      height: 100%;
-      width: 100%;
-      transition: width ${HUDStyles.transitions.medium}, background ${HUDStyles.transitions.medium};
-      position: relative;
-      box-shadow: 0 0 20px currentColor;
-    `;
-    return fill;
-  }
-
-  private createHealthText(): HTMLSpanElement {
-    const text = document.createElement('span');
-    text.style.cssText = `
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      font-size: ${HUDStyles.fonts.sizes.large};
-      font-weight: ${HUDStyles.fonts.weights.black};
-      font-family: ${HUDStyles.fonts.family};
-      color: ${HUDStyles.colors.text};
-      text-shadow: 0 2px 4px rgba(0, 0, 0, 0.9), ${HUDStyles.shadows.text};
-      letter-spacing: 1px;
-      z-index: 1;
-    `;
-    return text;
+    this.container.append(this.armorRow, panel);
   }
 
   update(data: HealthData): void {
-    const healthPercent = (data.current / data.max) * 100;
-    
-    this.updateBarWidth(healthPercent);
-    this.updateBarColor(healthPercent);
-    this.updateText(data.current, data.max);
-    this.updatePulse(healthPercent);
-  }
+    const max = data.max > 0 ? data.max : 1;
+    const percent = Math.min(1, Math.max(0, data.current / max));
 
-  private updateBarWidth(percent: number): void {
-    this.healthBarFill.style.width = `${percent}%`;
-  }
-
-  private updateBarColor(percent: number): void {
-    let gradient: string;
-    
-    if (percent > 60) {
-      gradient = 'linear-gradient(90deg, #00ff41, #00d4ff)';
-    } else if (percent > 30) {
-      gradient = 'linear-gradient(90deg, #ffaa00, #ff6600)';
-    } else {
-      gradient = 'linear-gradient(90deg, #ff0844, #ff0000)';
+    if (data.current !== this.lastCurrent) {
+      if (data.current < this.lastCurrent) {
+        flash(this.num, [{ transform: 'scale(1.3)', opacity: 0.6 }, { transform: 'scale(1)', opacity: 1 }], 220);
+      }
+      this.lastCurrent = data.current;
+      this.num.textContent = `${Math.ceil(data.current)}`;
+      const scale = `scaleX(${percent})`;
+      this.fill.style.transform = scale;
+      this.ghost.style.transform = scale;
+      if (percent !== this.lastPercent) {
+        this.lastPercent = percent;
+        this.container.dataset.state = healthState(percent);
+      }
     }
-    
-    this.healthBarFill.style.background = gradient;
+
+    this.updateArmor(data.armor ?? 0, data.maxArmor ?? 0);
   }
 
-  private updateText(current: number, max: number): void {
-    this.healthText.textContent = `${Math.ceil(current)}`;
-  }
-
-  private updatePulse(percent: number): void {
-    if (percent < 30) {
-      this.healthBarFill.style.animation = HUDStyles.animations.pulse;
-      this.healthIcon.style.animation = HUDStyles.animations.pulse;
-    } else {
-      this.healthBarFill.style.animation = 'none';
-      this.healthIcon.style.animation = 'none';
-    }
+  private updateArmor(armor: number, maxArmor: number): void {
+    if (armor === this.lastArmor && maxArmor === this.lastMaxArmor) return;
+    this.lastArmor = armor;
+    this.lastMaxArmor = maxArmor;
+    this.armorRow.hidden = maxArmor <= 0;
+    if (maxArmor <= 0) return;
+    this.armorFill.style.transform = `scaleX(${Math.min(1, Math.max(0, armor / maxArmor))})`;
+    this.armorNum.textContent = `${Math.ceil(armor)}`;
   }
 }

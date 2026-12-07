@@ -1,136 +1,74 @@
 /**
- * WeaponSelector - Displays available weapons and allows selection
+ * WeaponSelector - Slim weapon slots with key numbers and SVG silhouettes.
+ * Fades out when idle and reappears when the active weapon changes.
  */
 
-import { HUDElement } from './HUDElement';
-import { HUDStyles } from './HUDStyles';
+import { HUDElement, h } from './HUDElement';
 import { Weapon } from '../weapons/Weapon';
+import { weaponIconKind, weaponIconSvg } from './WeaponIcons';
 
 export interface WeaponSelectorData {
   weapons: Weapon[];
   activeIndex: number;
 }
 
+const SLOT_COUNT = 3;
+const IDLE_MS = 2500;
+
 export class WeaponSelector extends HUDElement {
-  private weaponSlots: HTMLDivElement[];
+  private slots: HTMLDivElement[] = [];
+  private icons: string[] = [];
+  private lastActive = -1;
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     super();
-    this.weaponSlots = [];
-    this.setupContainer();
-  }
-
-  private setupContainer(): void {
-    this.container.style.cssText = `
-      position: absolute;
-      top: 30px;
-      right: 30px;
-      display: flex;
-      gap: ${HUDStyles.spacing.small};
-      animation: ${HUDStyles.animations.slideIn};
-    `;
-  }
-
-  private createWeaponSlot(weapon: Weapon | null, slotNumber: number, isActive: boolean): HTMLDivElement {
-    const slot = document.createElement('div');
-    
-    const isEmpty = weapon === null;
-    const borderColor = isActive ? HUDStyles.colors.accent : 'rgba(255, 255, 255, 0.3)';
-    const bgColor = isActive 
-      ? 'rgba(0, 212, 255, 0.2)' 
-      : isEmpty 
-        ? 'rgba(0, 0, 0, 0.6)' 
-        : 'rgba(0, 0, 0, 0.8)';
-    
-    slot.style.cssText = `
-      width: 70px;
-      height: 70px;
-      background: ${bgColor};
-      border: 2px ${HUDStyles.borders.style} ${borderColor};
-      border-radius: ${HUDStyles.borders.radius};
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      position: relative;
-      transition: all ${HUDStyles.transitions.fast};
-      box-shadow: ${isActive ? HUDStyles.shadows.glow : HUDStyles.shadows.box};
-      backdrop-filter: blur(10px);
-    `;
-
-    // Slot number
-    const number = document.createElement('div');
-    number.textContent = slotNumber.toString();
-    number.style.cssText = `
-      position: absolute;
-      top: ${HUDStyles.spacing.tiny};
-      left: ${HUDStyles.spacing.tiny};
-      font-size: ${HUDStyles.fonts.sizes.small};
-      font-weight: ${HUDStyles.fonts.weights.bold};
-      font-family: ${HUDStyles.fonts.family};
-      color: ${isActive ? HUDStyles.colors.accent : 'rgba(255, 255, 255, 0.5)'};
-      text-shadow: ${isActive ? HUDStyles.shadows.text : 'none'};
-    `;
-    slot.appendChild(number);
-
-    if (weapon) {
-      // Weapon icon/name
-      const icon = document.createElement('div');
-      icon.textContent = this.getWeaponIcon(weapon.name);
-      icon.style.cssText = `
-        font-size: ${HUDStyles.fonts.sizes.large};
-        margin-bottom: ${HUDStyles.spacing.tiny};
-        filter: ${isActive ? 'drop-shadow(0 0 5px currentColor)' : 'none'};
-      `;
-      slot.appendChild(icon);
-
-      // Weapon name
-      const name = document.createElement('div');
-      name.textContent = weapon.name.substring(0, 8);
-      name.style.cssText = `
-        font-size: ${HUDStyles.fonts.sizes.tiny};
-        font-weight: ${HUDStyles.fonts.weights.medium};
-        font-family: ${HUDStyles.fonts.family};
-        color: ${isActive ? HUDStyles.colors.text : 'rgba(255, 255, 255, 0.6)'};
-        text-transform: uppercase;
-        letter-spacing: 0.5px;
-      `;
-      slot.appendChild(name);
-    } else {
-      // Empty slot indicator
-      const emptyText = document.createElement('div');
-      emptyText.textContent = '—';
-      emptyText.style.cssText = `
-        font-size: ${HUDStyles.fonts.sizes.xlarge};
-        color: rgba(255, 255, 255, 0.2);
-      `;
-      slot.appendChild(emptyText);
+    this.container.className = 'hud-wsel';
+    for (let i = 0; i < SLOT_COUNT; i++) {
+      const slot = h('div', 'ws-slot');
+      slot.dataset.empty = 'true';
+      slot.dataset.active = 'false';
+      slot.appendChild(h('span', 'ws-key', `${i + 1}`));
+      this.slots.push(slot);
+      this.icons.push('');
+      this.container.appendChild(slot);
     }
-
-    return slot;
+    this.wake();
   }
 
-  private getWeaponIcon(weaponName: string): string {
-    const name = weaponName.toLowerCase();
-    if (name.includes('laser') || name.includes('gun')) return '🔫';
-    if (name.includes('rifle')) return '🔫';
-    if (name.includes('shotgun')) return '💥';
-    if (name.includes('rocket')) return '🚀';
-    return '⚡';
+  /** Show the selector, then fade it after a pause. */
+  private wake(): void {
+    this.container.dataset.idle = 'false';
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => {
+      this.container.dataset.idle = 'true';
+    }, IDLE_MS);
   }
 
   update(data: WeaponSelectorData): void {
-    // Clear existing slots
-    this.container.innerHTML = '';
-    this.weaponSlots = [];
-
-    // Create slots for up to 3 weapons
-    for (let i = 0; i < 3; i++) {
-      const weapon = data.weapons[i] || null;
-      const isActive = i === data.activeIndex;
-      const slot = this.createWeaponSlot(weapon, i + 1, isActive);
-      this.weaponSlots.push(slot);
-      this.container.appendChild(slot);
+    for (let i = 0; i < SLOT_COUNT; i++) {
+      const weapon = data.weapons[i] ?? null;
+      const slot = this.slots[i];
+      const kind = weapon ? weaponIconKind(weapon.id, weapon.name) : '';
+      if (kind !== this.icons[i]) {
+        this.icons[i] = kind;
+        slot.querySelector('svg')?.remove();
+        if (weapon) slot.insertAdjacentHTML('beforeend', weaponIconSvg(kind as ReturnType<typeof weaponIconKind>));
+        slot.dataset.empty = weapon ? 'false' : 'true';
+      }
+      const active = String(i === data.activeIndex);
+      if (slot.dataset.active !== active) slot.dataset.active = active;
     }
+
+    if (data.activeIndex !== this.lastActive) {
+      const first = this.lastActive === -1;
+      this.lastActive = data.activeIndex;
+      if (!first) this.wake();
+    }
+  }
+
+  dispose(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    super.dispose();
   }
 }

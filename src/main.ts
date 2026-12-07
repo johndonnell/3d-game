@@ -4,6 +4,7 @@
 
 import { GameEngine } from './GameEngine';
 import { createLevel1 } from './levels/SampleLevels';
+import { EntityType } from './types';
 
 console.log('FPS Game - Starting...');
 
@@ -45,6 +46,13 @@ window.addEventListener('DOMContentLoaded', async () => {
   
   // Create player entity
   game.createPlayer();
+
+  // Read-only world access for the HUD (compass, objective, hit markers)
+  game.getHUDSystem().setWorldSource({
+    getLevel: () => game.getLevelManager().getCurrentLevel(),
+    getEnemies: () => game.getEntityManager().getEntitiesByType(EntityType.ENEMY),
+    getCamera: () => game.getRenderSystem().camera,
+  });
   
   // Dev-only handle for debugging and automated checks
   if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {

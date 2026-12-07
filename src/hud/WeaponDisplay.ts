@@ -1,183 +1,162 @@
 /**
- * WeaponDisplay - Displays current weapon and ammo information
+ * WeaponDisplay - Weapon name, large magazine number with small reserve, pip bar and reload state.
+ *
+ * Handles both ammo models:
+ *  - single number (`ammo` only): shown as the big number, bar scaled to the peak seen per weapon
+ *  - magazine/reserve pair (`magazine` present): big magazine number, small reserve, optional RELOADING
  */
 
-import { HUDElement } from './HUDElement';
-import { HUDStyles } from './HUDStyles';
+import { HUDElement, h, flash } from './HUDElement';
+import { weaponIconKind, weaponIconSvg } from './WeaponIcons';
 
 export interface WeaponData {
   name: string;
+  /** Ammunition from the ammunition map (total when there is no magazine, else the reserve). */
   ammo: number;
   weaponId?: string;
+  /** Rounds in the magazine, when the weapon has one. */
+  magazine?: number;
+  reserve?: number;
+  magazineSize?: number;
+  reloading?: boolean;
+  /** 0..1 when the reload exposes progress; otherwise an indeterminate sweep is shown. */
+  reloadProgress?: number;
+  lastFireTime?: number;
+}
+
+export type AmmoState = 'ok' | 'low' | 'crit' | 'empty';
+
+const BAR_SEGMENTS = 20;
+const BAR_WIDTH = 224;
+
+export function ammoState(current: number, capacity: number): AmmoState {
+  if (current <= 0) return 'empty';
+  const ratio = capacity > 0 ? current / capacity : 1;
+  return ratio <= 0.12 ? 'crit' : ratio <= 0.3 ? 'low' : 'ok';
 }
 
 export class WeaponDisplay extends HUDElement {
-  private weaponName: HTMLDivElement;
-  private ammoText: HTMLDivElement;
-  private ammoLabel: HTMLDivElement;
-  private ammoIcon: HTMLDivElement;
+  private icon = h('span', 'ha-icon');
+  private name = h('span', 'ha-name');
+  private tag = h('span', 'ha-tag');
+  private mag = h('span', 'ha-mag');
+  private sep = h('span', 'ha-sep', '/');
+  private reserve = h('span', 'ha-res');
+  private fill = h('i', 'fill');
+  private reload = h('i', 'ha-reload-fill');
+
+  private peak = new Map<string, number>();
+  private lastKey = '';
+  private lastSegments = 0;
+  private lastIcon = '';
+  private lastName = '';
+  private lastMag = NaN;
+  private lastReserve = NaN;
+  private lastState = '';
+  private lastFill = -1;
+  private lastReloading = false;
+  private lastProgress = -2;
 
   constructor() {
     super();
-    this.setupContainer();
-    this.weaponName = this.createWeaponName();
-    this.ammoLabel = this.createAmmoLabel();
-    this.ammoText = this.createAmmoText();
-    this.ammoIcon = this.createAmmoIcon();
-    
-    const ammoWrapper = this.createAmmoWrapper();
-    ammoWrapper.appendChild(this.ammoIcon);
-    ammoWrapper.appendChild(this.ammoText);
-    
-    this.container.appendChild(this.weaponName);
-    this.container.appendChild(this.ammoLabel);
-    this.container.appendChild(ammoWrapper);
+    this.container.className = 'hud-ammo';
+
+    const panel = h('div', 'hud-panel ha-panel');
+    const inner = h('div', 'hud-unskew');
+    const head = h('div', 'ha-head');
+    head.append(this.icon, this.name, this.tag);
+    const nums = h('div', 'ha-nums');
+    nums.append(this.mag, this.sep, this.reserve);
+    const bar = h('div', 'seg-bar ha-bar');
+    bar.appendChild(this.fill);
+    const reloadTrack = h('div', 'ha-reload');
+    reloadTrack.appendChild(this.reload);
+    inner.append(head, nums, bar, reloadTrack);
+    panel.appendChild(inner);
+    this.container.appendChild(panel);
+    this.container.dataset.state = 'ok';
+    this.setSegments(BAR_SEGMENTS, bar);
+    this.bar = bar;
   }
 
-  private setupContainer(): void {
-    this.container.style.cssText = `
-      position: absolute;
-      bottom: ${HUDStyles.positions.bottomRight.bottom};
-      right: ${HUDStyles.positions.bottomRight.right};
-      background: ${HUDStyles.colors.backgroundGradient};
-      padding: ${HUDStyles.spacing.large} ${HUDStyles.spacing.xlarge};
-      border: ${HUDStyles.borders.width} ${HUDStyles.borders.style} ${HUDStyles.colors.accent};
-      border-radius: ${HUDStyles.spacing.small};
-      box-shadow: ${HUDStyles.shadows.box}, ${HUDStyles.shadows.glow};
-      backdrop-filter: blur(10px);
-      min-width: 220px;
-      text-align: right;
-      animation: ${HUDStyles.animations.slideIn};
-    `;
-  }
+  private bar: HTMLElement;
 
-  private createWeaponName(): HTMLDivElement {
-    const name = document.createElement('div');
-    name.style.cssText = `
-      font-size: ${HUDStyles.fonts.sizes.medium};
-      font-weight: ${HUDStyles.fonts.weights.bold};
-      font-family: ${HUDStyles.fonts.family};
-      color: ${HUDStyles.colors.accent};
-      text-shadow: ${HUDStyles.shadows.text};
-      letter-spacing: 2px;
-      margin-bottom: ${HUDStyles.spacing.tiny};
-      text-transform: uppercase;
-    `;
-    return name;
-  }
-
-  private createAmmoLabel(): HTMLDivElement {
-    const label = document.createElement('div');
-    label.textContent = 'AMMUNITION';
-    label.style.cssText = `
-      font-size: ${HUDStyles.fonts.sizes.tiny};
-      font-weight: ${HUDStyles.fonts.weights.medium};
-      font-family: ${HUDStyles.fonts.family};
-      color: rgba(255, 255, 255, 0.6);
-      letter-spacing: 1px;
-      margin-bottom: ${HUDStyles.spacing.small};
-    `;
-    return label;
-  }
-
-  private createAmmoWrapper(): HTMLDivElement {
-    const wrapper = document.createElement('div');
-    wrapper.style.cssText = `
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      gap: ${HUDStyles.spacing.medium};
-    `;
-    return wrapper;
-  }
-
-  private createAmmoIcon(): HTMLDivElement {
-    const icon = document.createElement('div');
-    icon.innerHTML = '⚡';
-    icon.style.cssText = `
-      font-size: ${HUDStyles.fonts.sizes.xlarge};
-      line-height: 1;
-      filter: drop-shadow(0 0 10px currentColor);
-    `;
-    return icon;
-  }
-
-  private createAmmoText(): HTMLDivElement {
-    const ammo = document.createElement('div');
-    ammo.style.cssText = `
-      font-size: ${HUDStyles.fonts.sizes.huge};
-      font-weight: ${HUDStyles.fonts.weights.black};
-      font-family: ${HUDStyles.fonts.family};
-      line-height: 1;
-      letter-spacing: 2px;
-      transition: color ${HUDStyles.transitions.fast}, text-shadow ${HUDStyles.transitions.fast};
-    `;
-    return ammo;
+  private setSegments(n: number, bar: HTMLElement = this.bar): void {
+    this.lastSegments = n;
+    bar.style.setProperty('--seg-w', `${BAR_WIDTH / n}px`);
+    bar.style.setProperty('--bar-w', `${BAR_WIDTH}px`);
   }
 
   update(data: WeaponData): void {
-    this.updateWeaponName(data.name);
-    this.updateAmmo(data.ammo);
-    this.updateAmmoIcon(data.weaponId || 'laser-gun');
-  }
+    const hasMag = data.magazine !== undefined;
+    const current = hasMag ? (data.magazine as number) : data.ammo;
 
-  private updateAmmoIcon(weaponId: string): void {
-    // Use bullet icon for pistol and machine gun, lightning for laser gun
-    if (weaponId === 'pistol' || weaponId === 'machinegun') {
-      // Bullet icon using Unicode or custom styling
-      this.ammoIcon.innerHTML = '●';
-      this.ammoIcon.style.fontSize = HUDStyles.fonts.sizes.large;
-      this.ammoIcon.style.transform = 'rotate(90deg)';
-      this.ammoIcon.style.display = 'inline-block';
+    // Capacity for the bar and the low-ammo threshold
+    const key = data.weaponId ?? data.name;
+    let capacity: number;
+    if (hasMag && data.magazineSize && data.magazineSize > 0) {
+      capacity = data.magazineSize;
     } else {
-      // Lightning bolt for laser gun
-      this.ammoIcon.innerHTML = '⚡';
-      this.ammoIcon.style.fontSize = HUDStyles.fonts.sizes.xlarge;
-      this.ammoIcon.style.transform = 'none';
+      capacity = Math.max(this.peak.get(key) ?? 0, current);
+      this.peak.set(key, capacity);
     }
-  }
 
-  private updateWeaponName(name: string): void {
-    this.weaponName.textContent = name.toUpperCase();
-  }
-
-  private updateAmmo(ammo: number): void {
-    this.ammoText.textContent = `${ammo}`;
-    
-    const color = this.getAmmoColor(ammo);
-    const shadow = this.getAmmoShadow(ammo);
-    
-    this.ammoText.style.color = color;
-    this.ammoText.style.textShadow = shadow;
-    this.ammoIcon.style.color = color;
-    
-    // Pulse animation when low
-    if (ammo <= 20) {
-      this.ammoText.style.animation = HUDStyles.animations.pulse;
-      this.ammoIcon.style.animation = HUDStyles.animations.pulse;
-    } else {
-      this.ammoText.style.animation = 'none';
-      this.ammoIcon.style.animation = 'none';
+    if (data.name !== this.lastName) {
+      this.lastName = data.name;
+      this.name.textContent = data.name.toUpperCase();
     }
-  }
-
-  private getAmmoColor(ammo: number): string {
-    if (ammo > 50) {
-      return HUDStyles.colors.success;
-    } else if (ammo > 20) {
-      return HUDStyles.colors.warning;
-    } else {
-      return HUDStyles.colors.danger;
+    const kind = weaponIconKind(data.weaponId, data.name);
+    if (kind !== this.lastIcon) {
+      this.lastIcon = kind;
+      this.icon.innerHTML = weaponIconSvg(kind);
     }
-  }
 
-  private getAmmoShadow(ammo: number): string {
-    if (ammo > 50) {
-      return HUDStyles.shadows.text;
-    } else if (ammo > 20) {
-      return '0 0 10px rgba(255, 170, 0, 0.8), 0 0 20px rgba(255, 170, 0, 0.4)';
-    } else {
-      return HUDStyles.shadows.textDanger;
+    // Magazine pips: one per round for small magazines, 20 segments otherwise
+    const segments = hasMag && data.magazineSize && data.magazineSize <= 40 ? data.magazineSize : BAR_SEGMENTS;
+    if (segments !== this.lastSegments) this.setSegments(segments);
+
+    const reloading = !!data.reloading;
+    const state: AmmoState = ammoState(current, capacity);
+    const stateKey = reloading ? 'reloading' : state;
+    if (stateKey !== this.lastState) {
+      this.lastState = stateKey;
+      this.container.dataset.state = stateKey;
+      this.tag.textContent = reloading ? 'RELOADING' : state === 'empty' ? 'EMPTY' : state === 'crit' ? 'LOW AMMO' : '';
+    }
+
+    if (current !== this.lastMag || key !== this.lastKey) {
+      if (key === this.lastKey) {
+        flash(this.mag, [{ transform: 'scale(1.12)' }, { transform: 'scale(1)' }], 120);
+      }
+      this.lastMag = current;
+      this.mag.textContent = `${Math.floor(current)}`;
+      const ratio = capacity > 0 ? Math.min(1, current / capacity) : 0;
+      if (ratio !== this.lastFill) {
+        this.lastFill = ratio;
+        this.fill.style.transform = `scaleX(${ratio})`;
+      }
+    }
+    this.lastKey = key;
+
+    if (hasMag) {
+      const reserve = data.reserve ?? data.ammo;
+      if (reserve !== this.lastReserve) {
+        this.lastReserve = reserve;
+        this.reserve.textContent = `${Math.floor(reserve)}`;
+      }
+    }
+    this.sep.hidden = !hasMag;
+    this.reserve.hidden = !hasMag;
+
+    if (reloading !== this.lastReloading) {
+      this.lastReloading = reloading;
+      this.reload.parentElement!.dataset.active = reloading ? 'true' : 'false';
+    }
+    const progress = reloading ? (data.reloadProgress ?? -1) : -1;
+    if (progress !== this.lastProgress) {
+      this.lastProgress = progress;
+      this.container.dataset.progress = progress >= 0 ? 'known' : 'unknown';
+      this.reload.style.transform = progress >= 0 ? `scaleX(${Math.min(1, progress)})` : '';
     }
   }
 }
