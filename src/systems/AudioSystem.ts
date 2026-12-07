@@ -91,6 +91,11 @@ export class AudioSystem {
     }
   }
 
+  /** Node that sound effects should connect to (respects SFX and master volume). */
+  getSfxOutput(): AudioNode | null {
+    return this.sfxGain;
+  }
+
   async loadSound(id: string, url: string): Promise<void> {
     if (!this.audioContext) {
       console.warn('Audio context not initialized');

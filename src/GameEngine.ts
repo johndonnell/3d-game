@@ -19,6 +19,7 @@ import { WeaponComponent } from './components/WeaponComponent';
 import { CollisionComponent } from './components/CollisionComponent';
 import { WeaponModel } from './weapons/WeaponModel';
 import { LevelPhysics } from './levels/LevelPhysics';
+import { WeaponSounds } from './audio/WeaponSounds';
 import { WeaponFactory } from './weapons/WeaponFactory';
 import { EnemyAI } from './enemies/EnemyAI';
 import { EnemyFactory } from './enemies/EnemyFactory';
@@ -45,6 +46,8 @@ export class GameEngine {
   private cameraPitch: number;
   private weaponModel: WeaponModel | null;
   private levelPhysics: LevelPhysics | null = null;
+  private sounds: WeaponSounds | null = null;
+  private lastEquippedId: string | null = null;
   private onLadder = false;
   private reloadKeyHeld = false;
   private enemyAIs: EnemyAI[];
@@ -76,6 +79,18 @@ export class GameEngine {
     this.renderSystem.initialize(canvas);
     this.inputSystem.initialize(canvas);
     this.audioSystem.initialize();
+    // Procedural weapon/impact sounds, rendered in the background
+    const actx = this.audioSystem.audioContext;
+    const sfx = this.audioSystem.getSfxOutput();
+    if (actx && sfx) {
+      this.sounds = new WeaponSounds(actx, sfx);
+      void this.sounds.load();
+      this.projectileSystem.onImpactSound = (kind, pos) => {
+        if (!this.sounds) return;
+        if (kind === 'explosion') this.sounds.explosion(pos);
+        else this.sounds.impact(kind, pos);
+      };
+    }
     this.hudSystem.initialize();
   }
 
@@ -174,6 +189,7 @@ export class GameEngine {
   }
 
   start(): void {
+    this.sounds?.resume(); // start() runs from the player's click, so audio may start
     this.gameState = GameState.PLAYING;
     this.lastTime = performance.now();
     this.gameLoop();
@@ -343,6 +359,7 @@ export class GameEngine {
       weaponComponent.update(deltaTime);
       if (this.weaponModel && weaponComponent.isReloading() && !this.weaponModel.isReloading()) {
         this.weaponModel.reload(weaponComponent.getReloadDuration() * (1 - weaponComponent.getReloadProgress()));
+        this.sounds?.reload(weaponComponent.getActiveWeapon()?.id, weaponComponent.getReloadDuration() * (1 - weaponComponent.getReloadProgress()));
       }
       
       // Sprint pose for weapon model
@@ -484,6 +501,7 @@ export class GameEngine {
     const yawQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.cameraYaw);
     
     this.renderSystem.camera.quaternion.copy(yawQuat).multiply(pitchQuat);
+    this.sounds?.updateListener(this.renderSystem.camera);
     
     // Update weapon position to follow camera
     if (this.weaponModel) {
@@ -499,6 +517,10 @@ export class GameEngine {
 
     const activeWeapon = weaponComponent.getActiveWeapon();
     if (activeWeapon) {
+      if (this.lastEquippedId !== activeWeapon.id) {
+        if (this.lastEquippedId !== null) this.sounds?.equip();
+        this.lastEquippedId = activeWeapon.id;
+      }
       this.weaponModel.switchWeapon(activeWeapon.id, this.renderSystem.scene);
     }
   }
@@ -530,7 +552,10 @@ export class GameEngine {
 
         // Add muzzle flash effect
         this.projectileSystem.createMuzzleFlash(firePosition, mode, weaponId);
+        this.sounds?.shot(weaponId, mode);
         this.weaponModel.kick(mode === 'secondary' ? 1.4 : weaponId === 'machinegun' ? 0.5 : 1);
+      } else if (!weaponComponent.isReloading() && weaponComponent.getCurrentMagazineAmmo() === 0) {
+        this.sounds?.dryFire();
       }
     }
 
@@ -540,6 +565,7 @@ export class GameEngine {
     // Component owns the timing; the model plays the matching animation
     if (weaponComponent.reload()) {
       this.weaponModel.reload(weaponComponent.getReloadDuration());
+      this.sounds?.reload(weaponComponent.getActiveWeapon()?.id, weaponComponent.getReloadDuration());
     }
   }
 
@@ -588,6 +614,7 @@ export class GameEngine {
 
         if (projectile) {
           this.projectileSystem.addEnemyProjectile(projectile);
+          this.sounds?.enemyShot(projectile.color, projectile.position);
           // Trigger attack animation for grunts
           if (ai.enemyType === 'GRUNT' && (ai.entity as any).mesh) {
             triggerAttack((ai.entity as any).mesh);

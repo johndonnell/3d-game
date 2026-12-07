@@ -52,7 +52,12 @@ const _p = new THREE.Vector3();
 const _n = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 
+/** Optional sound hook: kind of hit and where it happened. */
+export type ImpactSoundKind = 'wall' | 'flesh' | 'energy' | 'explosion';
+
 export class ProjectileSystem {
+  onImpactSound: ((kind: ImpactSoundKind, position: THREE.Vector3) => void) | null = null;
+
   private playerProjectiles: PlayerProjectile[];
   private enemyProjectiles: EnemyShot[];
   private entityManager: EntityManager;
@@ -277,6 +282,8 @@ export class ProjectileSystem {
         } else {
           const s = this.impactStyleFor(projectile);
           this.fx.impact(wallHit.x, wallHit.y, wallHit.z, normal.x, normal.y, normal.z, s, true);
+          const energyHit = projectile.fxKind === 'laser' || projectile.fxKind === 'laserCharged';
+          this.onImpactSound?.(energyHit ? 'energy' : 'wall', wallHit);
         }
         this.removePlayerProjectile(i);
         continue;
@@ -298,6 +305,7 @@ export class ProjectileSystem {
           _n.copy(projectile.velocity).normalize().negate();
           const energy = projectile.fxKind === 'laser' || projectile.fxKind === 'laserCharged';
           this.fx.impact(projectile.position.x, projectile.position.y, projectile.position.z, _n.x, _n.y, _n.z, energy ? this.impactStyleFor(projectile) : IMPACT.flesh, false);
+          this.onImpactSound?.(energy ? 'energy' : 'flesh', projectile.position);
         }
 
         this.removePlayerProjectile(i);
@@ -323,6 +331,7 @@ export class ProjectileSystem {
   }
 
   private createExplosion(position: THREE.Vector3, radius: number, damage: number, surfaceNormal?: THREE.Vector3): void {
+    this.onImpactSound?.('explosion', position);
     // Visual: flash, fireball, smoke, shockwave, embers, scorch (all pooled)
     if (surfaceNormal) this.fx.explosion(position.x, position.y, position.z, radius, surfaceNormal.x, surfaceNormal.y, surfaceNormal.z, true);
     else this.fx.explosion(position.x, position.y, position.z, radius);
@@ -420,6 +429,7 @@ export class ProjectileSystem {
         _dir.copy(projectile.velocity).normalize();
         const normal = this.surfaceNormal(wallHit, _dir, _n);
         this.fx.impact(wallHit.x, wallHit.y, wallHit.z, normal.x, normal.y, normal.z, this.styleFor(projectile.color), true);
+        this.onImpactSound?.('wall', wallHit);
         this.removeEnemyProjectile(i);
         continue;
       }
@@ -434,6 +444,7 @@ export class ProjectileSystem {
 
         _n.copy(projectile.velocity).normalize().negate();
         this.fx.impact(projectile.position.x, projectile.position.y, projectile.position.z, _n.x, _n.y, _n.z, this.styleFor(projectile.color), false);
+        this.onImpactSound?.('flesh', projectile.position);
         this.removeEnemyProjectile(i);
         continue;
       }
