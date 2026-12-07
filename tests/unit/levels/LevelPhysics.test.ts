@@ -69,8 +69,8 @@ describe('LevelPhysics', () => {
 describe('createLevel1', () => {
   const level = createLevel1();
 
-  it('keeps 130 enemies and adds ladders and a lift', () => {
-    expect(level.enemies.length).toBe(130);
+  it('has 65 enemies and adds ladders and a lift', () => {
+    expect(level.enemies.length).toBe(65);
     expect(level.ladders.length).toBeGreaterThanOrEqual(2);
     expect(level.lifts.length).toBeGreaterThanOrEqual(1);
   });

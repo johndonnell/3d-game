@@ -3,6 +3,17 @@
  */
 
 import * as THREE from 'three';
+
+/** Free GPU memory of a short-lived effect (its geometry and materials are not shared). */
+function disposeDeep(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.geometry?.dispose();
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) m?.dispose();
+  });
+}
 import { Entity } from '../core/Entity';
 import { EntityManager } from '../core/EntityManager';
 import { HealthComponent } from '../components/HealthComponent';
@@ -261,6 +272,7 @@ export class ProjectileSystem {
         requestAnimationFrame(animateExplosion);
       } else {
         this.renderSystem.removeFromScene(explosionMesh);
+        disposeDeep(explosionMesh);
       }
     };
     animateExplosion();
@@ -357,6 +369,7 @@ export class ProjectileSystem {
 
     if (projectile.mesh) {
       this.renderSystem.removeFromScene(projectile.mesh);
+      disposeDeep(projectile.mesh);
     }
     if (projectile.entity) {
       this.entityManager.destroyEntity(projectile.entity.id);
@@ -370,6 +383,7 @@ export class ProjectileSystem {
 
     if (projectile.mesh) {
       this.renderSystem.removeFromScene(projectile.mesh);
+      disposeDeep(projectile.mesh);
     }
 
     this.enemyProjectiles.splice(index, 1);
@@ -397,6 +411,7 @@ export class ProjectileSystem {
 
       setTimeout(() => {
         this.renderSystem.removeFromScene(flash);
+        disposeDeep(flash);
       }, 50);
     } else {
       // Star-shaped flash for pistol and machine gun
@@ -413,6 +428,7 @@ export class ProjectileSystem {
 
       setTimeout(() => {
         this.renderSystem.removeFromScene(starFlash);
+        disposeDeep(starFlash);
       }, 50);
     }
   }

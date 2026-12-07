@@ -12,6 +12,7 @@ import { Level } from './Level';
 import { EnemyType, PowerupType } from '../types';
 import { LevelArt } from './LevelArt';
 import { applyToonStyle } from '../rendering/ToonStyle';
+import { batchStaticLevel } from './StaticBatcher';
 
 type Axis = 'x' | 'z';
 type Side = 'n' | 's' | 'e' | 'w';
@@ -64,7 +65,7 @@ function rectAround(x: number, z: number, w: number, d: number): Rect {
 export function createLevel1(): Level {
   const level = new Level('level1', 'Facility Complex', {
     type: 'eliminate_all',
-    target: 130,
+    target: 65,
     current: 0,
   });
   const art = new LevelArt(CORRIDOR_HEIGHT);
@@ -317,6 +318,7 @@ export function createLevel1(): Level {
     const liftZ = northEdge + 1.6;
     const liftSize = 3;
     const liftSlab = art.createLiftSlab(liftSize, 0.3, liftSize, liftX, liftZ);
+    liftSlab.userData.dynamic = true;
     level.addGeometry(liftSlab);
     level.lifts.push({ mesh: liftSlab, bottomTop: 0.3, topTop: UPPER, thickness: 0.3, speed: 2.2, pause: 2.5 });
     art.addLiftFrame(liftX, liftZ, liftSize, liftSize, UPPER + 1.5, accent);
@@ -470,17 +472,17 @@ export function createLevel1(): Level {
   const enemy = (type: EnemyType, pos: THREE.Vector3) =>
     level.enemies.push({ type, position: pos, rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
 
-  // Same mix as before: 130 enemies in total
+  // 65 enemies in total (half the original 130)
   const plan: Record<string, { heavy: number; soldier: number; grunt: number }> = {
-    hub: { heavy: 0, soldier: 1, grunt: 2 },
-    n: { heavy: 0, soldier: 1, grunt: 15 },
-    ne: { heavy: 1, soldier: 1, grunt: 14 },
-    nw: { heavy: 1, soldier: 1, grunt: 13 },
-    e: { heavy: 1, soldier: 1, grunt: 14 },
-    w: { heavy: 1, soldier: 1, grunt: 14 },
-    s: { heavy: 0, soldier: 1, grunt: 15 },
-    se: { heavy: 0, soldier: 1, grunt: 15 },
-    sw: { heavy: 0, soldier: 1, grunt: 15 },
+    hub: { heavy: 0, soldier: 1, grunt: 1 },
+    n: { heavy: 0, soldier: 1, grunt: 7 },
+    ne: { heavy: 1, soldier: 0, grunt: 7 },
+    nw: { heavy: 1, soldier: 0, grunt: 6 },
+    e: { heavy: 1, soldier: 0, grunt: 7 },
+    w: { heavy: 1, soldier: 0, grunt: 7 },
+    s: { heavy: 0, soldier: 1, grunt: 7 },
+    se: { heavy: 0, soldier: 1, grunt: 7 },
+    sw: { heavy: 0, soldier: 1, grunt: 7 },
   };
   for (const r of rooms) {
     const p = plan[r.id];
@@ -504,6 +506,9 @@ export function createLevel1(): Level {
   }
 
   for (const mesh of art.buildDecorMeshes()) level.geometry.add(mesh);
+
+  // Merge static meshes into a few draw calls (originals stay as invisible colliders)
+  batchStaticLevel(level.geometry);
 
   // Anime look for the whole level (toon shading + ink outlines on solid shapes)
   applyToonStyle(level.geometry);
