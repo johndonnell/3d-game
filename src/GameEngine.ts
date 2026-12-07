@@ -332,6 +332,19 @@ export class GameEngine {
       if (this.inputSystem.isKeyPressed('Mouse2')) {
         this.fireWeapon(weaponComponent, 'secondary');
       }
+      
+      // Reload (R key)
+      if (this.inputSystem.isKeyJustPressed('KeyR')) {
+        this.reloadWeapon(weaponComponent);
+      }
+      
+      // Update weapon component (reload timing)
+      weaponComponent.update(deltaTime);
+      
+      // Sprint pose for weapon model
+      if (this.weaponModel) {
+        this.weaponModel.setSprinting(this.inputSystem.isKeyPressed('ShiftLeft') && moveDirection.length() > 0);
+      }
     }
 
     // ---- Vertical movement: ground, stairs, lifts, ladders ----
@@ -524,6 +537,19 @@ export class GameEngine {
         this.weaponModel.kick(mode === 'secondary' ? 1.4 : weaponId === 'machinegun' ? 0.5 : 1);
       }
     }
+
+  private reloadWeapon(weaponComponent: WeaponComponent): void {
+    if (!this.weaponModel) return;
+    
+    // Start reload in both component (timing) and model (animation)
+    const started = weaponComponent.reload(() => {
+      // Animation sync callback - nothing extra needed, component handles timing
+    });
+    
+    if (started) {
+      this.weaponModel.reload();
+    }
+  }
 
 
 
