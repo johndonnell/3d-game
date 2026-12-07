@@ -608,8 +608,21 @@ export class GameEngine {
             mesh._lastHealth = health ? health.health : 0;
             
             // Far-away grunts are tiny on screen: skip drawing and animating them
-            const GRUNT_VIEW_DISTANCE = 60;
-            mesh.visible = directionToPlayer.length() < GRUNT_VIEW_DISTANCE;
+            const GRUNT_VIEW_DISTANCE = 55;
+            const GRUNT_OUTLINE_DISTANCE = 22; // ink outlines only where they are visible
+            const distToPlayer = directionToPlayer.length();
+            mesh.visible = distToPlayer < GRUNT_VIEW_DISTANCE;
+            if (!mesh.userData.outlines) {
+              const outlines: THREE.Object3D[] = [];
+              mesh.traverse((o: THREE.Object3D) => { if (o.userData.isOutline) outlines.push(o); });
+              mesh.userData.outlines = outlines;
+              mesh.userData.outlinesOn = true;
+            }
+            const wantOutlines = distToPlayer < GRUNT_OUTLINE_DISTANCE;
+            if (wantOutlines !== mesh.userData.outlinesOn) {
+              for (const o of mesh.userData.outlines) o.visible = wantOutlines;
+              mesh.userData.outlinesOn = wantOutlines;
+            }
 
             // Update the procedural rig animation
             if (mesh.visible) updateGruntRig(mesh, deltaTime, gruntSpeed);
@@ -641,8 +654,26 @@ export class GameEngine {
             const headWaveX = headWave1 + headWave2;
             const headWaveY = Math.sin(mesh.animationTime * 1.2 + headAttachZ * 0.018) * 0.3;
             
+            // Cache named parts once (getObjectByName walks the whole model)
+            if (!mesh.userData.parts) {
+              const orbs: THREE.Object3D[] = [];
+              for (let i = 0; i < 50; i++) {
+                const orb = mesh.getObjectByName(`orb${i}`);
+                if (orb) orbs.push(orb);
+              }
+              mesh.userData.parts = {
+                head: mesh.getObjectByName('snakeHead'),
+                eyeLeft: mesh.getObjectByName('eyeLeft'),
+                eyeRight: mesh.getObjectByName('eyeRight'),
+                body: mesh.getObjectByName('snakeBody'),
+                tail: mesh.getObjectByName('snakeTail'),
+                orbs,
+              };
+            }
+            const parts = mesh.userData.parts;
+
             // Move head to follow the wave at attachment point
-            const head = mesh.getObjectByName('snakeHead');
+            const head = parts.head;
             if (head) {
               head.position.x = headWaveX;
               head.position.y = headWaveY;
@@ -650,8 +681,8 @@ export class GameEngine {
             }
             
             // Move eyes to follow the head
-            const eyeLeft = mesh.getObjectByName('eyeLeft');
-            const eyeRight = mesh.getObjectByName('eyeRight');
+            const eyeLeft = parts.eyeLeft;
+            const eyeRight = parts.eyeRight;
             if (eyeLeft && eyeRight) {
               eyeLeft.position.x = headWaveX - 0.35;
               eyeLeft.position.y = headWaveY + 0.25;
@@ -662,59 +693,44 @@ export class GameEngine {
               eyeRight.position.z = headAttachZ + 0.9;
             }
             
-            // Animate the cylinder body with wave motion
-            const body = mesh.getObjectByName('snakeBody');
-            if (body && body.geometry) {
-              const positions = body.geometry.attributes.position;
-              const originalPositions = body.geometry.userData.originalPositions;
-              
-              // Store original positions on first run
-              if (!originalPositions) {
-                body.geometry.userData.originalPositions = new Float32Array(positions.array);
+            // Body wave runs on the GPU: a vertex shader bends the cylinder
+            // (same formula as before, but no per-vertex CPU work or normal rebuild)
+            const body = parts.body as THREE.Mesh | undefined;
+            if (body && body.material) {
+              const mat = body.material as THREE.Material;
+              if (!mat.userData.waveUniform) {
+                const uTime = { value: 0 };
+                mat.userData.waveUniform = uTime;
+                mat.onBeforeCompile = (shader) => {
+                  shader.uniforms.uWaveTime = uTime;
+                  shader.vertexShader = 'uniform float uWaveTime;\n' + shader.vertexShader.replace(
+                    '#include <begin_vertex>',
+                    `#include <begin_vertex>
+                    float wz = transformed.z;
+                    transformed.x += sin(uWaveTime * 1.5 + wz * 0.02) * 1.5 + sin(uWaveTime * 1.0 + wz * 0.015) * 0.8;
+                    transformed.y += sin(uWaveTime * 1.2 + wz * 0.018) * 0.3;`
+                  );
+                };
+                mat.customProgramCacheKey = () => 'snake-wave';
+                mat.needsUpdate = true;
+                body.castShadow = false; // shadow pass would not see the wave
+                body.frustumCulled = false; // bent body can leave its static bounds
               }
-              
-              // Apply wave deformation to vertices
-              const vertexCount = positions.count;
-              for (let i = 0; i < vertexCount; i++) {
-                const x = originalPositions ? originalPositions[i * 3] : positions.getX(i);
-                const y = originalPositions ? originalPositions[i * 3 + 1] : positions.getY(i);
-                const z = originalPositions ? originalPositions[i * 3 + 2] : positions.getZ(i);
-                
-                // Create wave along the length (z-axis after rotation)
-                // Body extends from z=-1 to z=-501
-                const wave1 = Math.sin(mesh.animationTime * 1.5 + z * 0.02) * 1.5;
-                const wave2 = Math.sin(mesh.animationTime * 1.0 + z * 0.015) * 0.8;
-                
-                // Apply horizontal displacement (x-axis)
-                const newX = x + wave1 + wave2;
-                
-                // Slight vertical wave
-                const verticalWave = Math.sin(mesh.animationTime * 1.2 + z * 0.018) * 0.3;
-                const newY = y + verticalWave;
-                
-                positions.setXYZ(i, newX, newY, z);
-              }
-              
-              positions.needsUpdate = true;
-              body.geometry.computeVertexNormals();
+              mat.userData.waveUniform.value = mesh.animationTime;
             }
             
             // Animate orbs to follow the wave (50 orbs now)
-            for (let i = 0; i < 50; i++) {
-              const orb = mesh.getObjectByName(`orb${i}`);
-              if (orb) {
-                const zPos = -5 - (i * 10);
-                const wave1 = Math.sin(mesh.animationTime * 1.5 + zPos * 0.02) * 1.5;
-                const wave2 = Math.sin(mesh.animationTime * 1.0 + zPos * 0.015) * 0.8;
-                orb.position.x = wave1 + wave2;
-                
-                const verticalWave = Math.sin(mesh.animationTime * 1.2 + zPos * 0.018) * 0.3;
-                orb.position.y = 0.8 + verticalWave;
-              }
-            }
+            parts.orbs.forEach((orb: THREE.Object3D, i: number) => {
+              const zPos = -5 - (i * 10);
+              const wave1 = Math.sin(mesh.animationTime * 1.5 + zPos * 0.02) * 1.5;
+              const wave2 = Math.sin(mesh.animationTime * 1.0 + zPos * 0.015) * 0.8;
+              orb.position.x = wave1 + wave2;
+              const verticalWave = Math.sin(mesh.animationTime * 1.2 + zPos * 0.018) * 0.3;
+              orb.position.y = 0.8 + verticalWave;
+            });
             
             // Animate tail to follow the wave
-            const tail = mesh.getObjectByName('snakeTail');
+            const tail = parts.tail;
             if (tail) {
               const zPos = -502;
               const wave1 = Math.sin(mesh.animationTime * 1.5 + zPos * 0.02) * 1.5;

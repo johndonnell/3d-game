@@ -3,6 +3,7 @@
  */
 
 import * as THREE from 'three';
+import { findLevel, isPointBlocked } from '../levels/ColliderCache';
 import { Entity } from '../core/Entity';
 import { HealthComponent } from '../components/HealthComponent';
 import { EnemyConfig } from './EnemyConfig';
@@ -207,29 +208,9 @@ export class EnemyAI {
    */
   private isPositionBlocked(position: THREE.Vector3, radius: number): boolean {
     if (!this.scene) return false;
-
-    // Get level geometry from scene
-    const level = this.scene.getObjectByName('level');
+    const level = findLevel(this.scene);
     if (!level) return false;
-
-    // Check against all wall meshes
-    for (const child of level.children) {
-      if (!(child instanceof THREE.Mesh)) continue;
-      if (!child.geometry || !(child.geometry instanceof THREE.BoxGeometry)) continue;
-
-      // Get wall bounding box
-      const box = new THREE.Box3().setFromObject(child);
-
-      // Expand box by enemy radius
-      box.expandByScalar(radius);
-
-      // Check if position is inside expanded box
-      if (box.containsPoint(position)) {
-        return true;
-      }
-    }
-
-    return false;
+    return isPointBlocked(level, position, radius);
   }
 
   private updateMovement(deltaTime: number, playerPosition: THREE.Vector3): void {

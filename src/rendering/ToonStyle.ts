@@ -39,8 +39,14 @@ function getOutlineGeometry(source: THREE.BufferGeometry): THREE.BufferGeometry 
   return geo;
 }
 
+// One toon material per source material, so meshes that shared a material still
+// share one after conversion (fewer GPU state changes and uniform uploads)
+const toonBySource = new WeakMap<THREE.Material, THREE.Material>();
+
 function toToonMaterial(src: THREE.Material): THREE.Material {
   if (!(src instanceof THREE.MeshStandardMaterial) || src.userData.toon) return src;
+  const cached = toonBySource.get(src);
+  if (cached) return cached;
   const toon = new THREE.MeshToonMaterial({
     color: src.color,
     map: src.map,
@@ -59,6 +65,7 @@ function toToonMaterial(src: THREE.Material): THREE.Material {
     gradientMap: getToonGradient(),
   });
   toon.name = src.name;
+  toonBySource.set(src, toon);
   toon.userData.toon = true;
   src.dispose();
   return toon;

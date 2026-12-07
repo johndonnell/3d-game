@@ -36,6 +36,7 @@ export class RenderSystem {
   private composer: EffectComposer | null = null;
   private bloomPass: UnrealBloomPass | null = null;
   private canvas: HTMLCanvasElement | null;
+  private frameCount = 0;
   private renderQuality: RenderQuality;
   private frustumCullingEnabled: boolean;
 
@@ -63,6 +64,9 @@ export class RenderSystem {
     if (this.renderQuality !== RenderQuality.LOW) {
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFShadowMap;
+      // Shadows are re-rendered every other frame (see render()); 30 Hz is plenty
+      this.renderer.shadowMap.autoUpdate = false;
+      this.renderer.shadowMap.needsUpdate = true;
     }
     
     // Color pipeline: keep anime colors punchy
@@ -146,6 +150,11 @@ export class RenderSystem {
     // Frustum culling is handled automatically by Three.js
     // We just need to ensure objects have their frustumCulled property set
     
+    this.frameCount++;
+    if (this.renderer.shadowMap.enabled && this.frameCount % 2 === 0) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+
     if (this.composer) {
       this.composer.render();
     } else {
