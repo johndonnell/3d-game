@@ -288,14 +288,14 @@ export class LevelArt {
     return mat;
   }
 
-  wallMaterial(width: number, depth: number): THREE.Material {
+  wallMaterial(width: number, depth: number, height: number = this.wallHeight): THREE.Material {
     const length = Math.max(width, depth);
-    const key = `${length}`;
+    const key = `${length}x${height}`;
     let mat = this.wallMats.get(key);
     if (!mat) {
       mat = new THREE.MeshStandardMaterial({
         color: this.wallTex ? 0xffffff : 0x6b7088,
-        map: repeated(this.wallTex, length / 4, 1),
+        map: repeated(this.wallTex, Math.max(0.25, length / 4), height / 5),
       });
       this.wallMats.set(key, mat);
     }
@@ -324,8 +324,8 @@ export class LevelArt {
   }
 
   /** Baseboard, top cap and a glowing light strip on a wall. */
-  decorateWall(x: number, z: number, width: number, depth: number, accent: number): void {
-    const h = this.wallHeight;
+  decorateWall(x: number, z: number, width: number, depth: number, accent: number, height: number = this.wallHeight): void {
+    const h = height;
     const alongX = width >= depth;
     const long = alongX ? width : depth;
     const thin = alongX ? depth : width;
@@ -341,6 +341,12 @@ export class LevelArt {
       this.box(`glow-${accent}`, this.glowMaterial(accent), w, 0.07, d, x, 3.55, z);
       [w, d] = dims(long * 0.8 + 0.1, thin + 0.03);
       this.box('metal', this.metalMat, w, 0.16, d, x, 3.55, z);
+      if (h >= 9) {
+        [w, d] = dims(long * 0.8, thin + 0.06);
+        this.box(`glow-${accent}`, this.glowMaterial(accent), w, 0.07, d, x, h - 1.4, z);
+        [w, d] = dims(long * 0.8 + 0.1, thin + 0.03);
+        this.box('metal', this.metalMat, w, 0.16, d, x, h - 1.4, z);
+      }
     }
   }
 
@@ -404,13 +410,70 @@ export class LevelArt {
   }
 
   /** Solid square pillar (collidable). */
-  createPillar(x: number, z: number, size: number = 1): THREE.Mesh[] {
-    const h = this.wallHeight;
-    const pillar = new THREE.Mesh(new THREE.BoxGeometry(size, h, size), this.wallMaterial(size, size));
+  createPillar(x: number, z: number, size: number = 1, height: number = this.wallHeight): THREE.Mesh[] {
+    const h = height;
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(size, h, size), this.wallMaterial(size, size, h));
     pillar.position.set(x, h / 2, z);
     this.box('trim', this.trimMat, size + 0.18, 0.4, size + 0.18, x, 0.2, z);
     this.box('trim', this.trimMat, size + 0.22, 0.3, size + 0.22, x, h - 0.15, z);
     return [pillar];
+  }
+
+  private stepMat = new THREE.MeshStandardMaterial({ color: 0x5d6378 });
+  private railMat = new THREE.MeshStandardMaterial({ color: 0x9aa2bc });
+  private liftMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: repeated(this.hazardTex, 3, 3) });
+
+  /** Generic solid box (collidable). y is the bottom. */
+  createSolid(kind: 'step' | 'rail' | 'wall' | 'floor', w: number, h: number, d: number, x: number, y: number, z: number): THREE.Mesh {
+    let mat: THREE.Material;
+    if (kind === 'step') mat = this.stepMat;
+    else if (kind === 'rail') mat = this.railMat;
+    else if (kind === 'floor') mat = this.floorMaterial(Math.round(w), Math.round(d));
+    else mat = this.wallMaterial(w, d, h);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    mesh.position.set(x, y + h / 2, z);
+    return mesh;
+  }
+
+  /** Lift platform slab (collidable, moved by LevelPhysics). */
+  createLiftSlab(w: number, thickness: number, d: number, x: number, z: number): THREE.Mesh {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, thickness, d), this.liftMat);
+    mesh.position.set(x, thickness / 2, z);
+    return mesh;
+  }
+
+  /** Lift frame: four glowing guide posts. */
+  addLiftFrame(x: number, z: number, w: number, d: number, height: number, accent: number): void {
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        this.box('trim', this.trimMat, 0.18, height, 0.18, x + sx * (w / 2 + 0.12), height / 2, z + sz * (d / 2 + 0.12));
+        this.box(`glow-${accent}`, this.glowMaterial(accent), 0.06, height * 0.9, 0.06, x + sx * (w / 2 + 0.02), height / 2, z + sz * (d / 2 + 0.02));
+      }
+    }
+  }
+
+  /** Ladder visuals: two rails and rungs. Facing = direction you face while climbing. */
+  addLadder(x: number, z: number, height: number, alongX: boolean): void {
+    const half = 0.28;
+    for (const side of [-1, 1]) {
+      const geo = new THREE.CylinderGeometry(0.04, 0.04, height, 8);
+      const px = alongX ? x + side * half : x;
+      const pz = alongX ? z : z + side * half;
+      this.addDecor('ladder', this.railMat, geo, new THREE.Matrix4().makeTranslation(px, height / 2, pz));
+      geo.dispose();
+    }
+    for (let y = 0.3; y < height; y += 0.35) {
+      const geo = new THREE.CylinderGeometry(0.03, 0.03, half * 2, 6);
+      const m = alongX ? new THREE.Matrix4().makeRotationZ(Math.PI / 2) : new THREE.Matrix4().makeRotationX(Math.PI / 2);
+      m.premultiply(new THREE.Matrix4().makeTranslation(x, y, z));
+      this.addDecor('ladder', this.railMat, geo, m);
+      geo.dispose();
+    }
+  }
+
+  /** Glowing edge on top of a railing. */
+  addRailGlow(w: number, d: number, x: number, y: number, z: number, accent: number): void {
+    this.box(`glow-${accent}`, this.glowMaterial(accent), w + 0.02, 0.05, d + 0.02, x, y, z);
   }
 
   /** Solid crate (collidable). */

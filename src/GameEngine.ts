@@ -18,6 +18,7 @@ import { MovementComponent } from './components/MovementComponent';
 import { WeaponComponent } from './components/WeaponComponent';
 import { CollisionComponent } from './components/CollisionComponent';
 import { WeaponModel } from './weapons/WeaponModel';
+import { LevelPhysics } from './levels/LevelPhysics';
 import { WeaponFactory } from './weapons/WeaponFactory';
 import { EnemyAI } from './enemies/EnemyAI';
 import { EnemyFactory } from './enemies/EnemyFactory';
@@ -42,6 +43,8 @@ export class GameEngine {
   private cameraYaw: number;
   private cameraPitch: number;
   private weaponModel: WeaponModel | null;
+  private levelPhysics: LevelPhysics | null = null;
+  private onLadder = false;
   private enemyAIs: EnemyAI[];
   private lastPlayerPosition: THREE.Vector3;
 
@@ -82,6 +85,7 @@ export class GameEngine {
     }
 
     const spawnPoint = level.spawnPoints[0];
+    this.levelPhysics = new LevelPhysics(level);
     
     // Create player entity
     this.player = this.entityManager.createEntity(EntityType.PLAYER);
@@ -114,7 +118,7 @@ export class GameEngine {
     
     // Position camera
     this.renderSystem.camera.position.copy(spawnPoint.position);
-    this.renderSystem.camera.position.y += 1.6; // Eye height
+    this.renderSystem.camera.position.y += 0.7; // Eye height (centre 0.9 + 0.7 = 1.6m)
     
     // Create weapon model matching the active weapon
     const activeWeapon = weaponComponent.getActiveWeapon();
@@ -329,45 +333,86 @@ export class GameEngine {
       }
     }
 
-    // Apply gravity
-    const groundLevel = 0; // Floor is at y=0
+    // ---- Vertical movement: ground, stairs, lifts, ladders ----
     const playerHeight = movement.isCrouching ? movement.crouchingHeight : movement.standingHeight;
-    
-    if (this.player.position.y > groundLevel + playerHeight / 2) {
-      // Player is in the air, apply gravity
-      movement.velocity.y += this.physicsSystem.gravity.y * deltaTime;
-      movement.isGrounded = false;
+    const half = playerHeight / 2;
+    const playerRadius = 0.6;
+    const physics = this.levelPhysics;
+    const feet = this.player.position.y - half;
+
+    if (physics) physics.update(deltaTime, this.player.position, feet, feet + playerHeight);
+
+    const ladder = physics ? physics.getLadder(this.player.position.x, this.player.position.z, feet) : null;
+    const jumpPressed = this.inputSystem.isKeyPressed('Space');
+    this.onLadder = !!ladder && !jumpPressed;
+
+    if (this.onLadder && ladder) {
+      // Climb: W up (or down when looking down steeply), S down
+      const climbSpeed = 3;
+      let vy = 0;
+      if (this.inputSystem.isKeyPressed('KeyW')) vy = this.cameraPitch < -0.6 ? -climbSpeed : climbSpeed;
+      if (this.inputSystem.isKeyPressed('KeyS')) vy = -climbSpeed;
+      const ground = physics ? physics.getGroundHeight(this.player.position.x, this.player.position.z, feet) : 0;
+      if (vy < 0 && feet <= ground + 0.01) vy = 0;
+      movement.velocity.y = vy;
+      movement.isGrounded = feet <= ground + 0.01;
+      // Stay on the rungs; only step off at the bottom or over the top
+      const atBottom = feet <= ground + 0.05;
+      const nearTop = feet >= ladder.max.y - 0.9;
+      if ((!atBottom && !nearTop) || (nearTop && vy < 0)) {
+        movement.velocity.x = 0;
+        movement.velocity.z = 0;
+      } else if (atBottom && vy > 0) {
+        movement.velocity.x = 0;
+        movement.velocity.z = 0;
+      }
     } else {
-      // Player is on the ground
-      this.player.position.y = groundLevel + playerHeight / 2;
-      movement.velocity.y = 0;
-      movement.isGrounded = true;
+      const ground = physics ? physics.getGroundHeight(this.player.position.x, this.player.position.z, feet) : 0;
+      if (feet > ground + 0.01) {
+        movement.velocity.y += this.physicsSystem.gravity.y * deltaTime;
+        movement.isGrounded = false;
+      } else {
+        this.player.position.y = ground + half;
+        if (movement.velocity.y < 0) movement.velocity.y = 0;
+        movement.isGrounded = movement.velocity.y <= 0;
+      }
     }
 
     // Apply movement to player position
     const newPosition = this.player.position.clone().add(movement.velocity.clone().multiplyScalar(deltaTime));
-    
-    // Simple wall collision - check if new position would be inside a wall
-    // For now, use a simple approach: check against level geometry bounds
-    // Walls are 0.5 units thick, player radius is ~0.5
-    const playerRadius = 0.6;
-    
-    // Check X movement
-    const testX = newPosition.clone();
-    testX.y = this.player.position.y;
-    if (!this.isPositionBlocked(testX, playerRadius)) {
-      this.player.position.x = newPosition.x;
+    const curFeet = this.player.position.y - half;
+
+    if (physics) {
+      if (!physics.isBlocked(newPosition.x, this.player.position.z, curFeet, curFeet + playerHeight, playerRadius)) {
+        this.player.position.x = newPosition.x;
+      }
+      if (!physics.isBlocked(this.player.position.x, newPosition.z, curFeet, curFeet + playerHeight, playerRadius)) {
+        this.player.position.z = newPosition.z;
+      }
+    } else {
+      const testX = newPosition.clone();
+      testX.y = this.player.position.y;
+      if (!this.isPositionBlocked(testX, playerRadius)) this.player.position.x = newPosition.x;
+      const testZ = this.player.position.clone();
+      testZ.z = newPosition.z;
+      if (!this.isPositionBlocked(testZ, playerRadius)) this.player.position.z = newPosition.z;
     }
-    
-    // Check Z movement
-    const testZ = this.player.position.clone();
-    testZ.z = newPosition.z;
-    if (!this.isPositionBlocked(testZ, playerRadius)) {
-      this.player.position.z = newPosition.z;
+
+    // Vertical: bump head on ceilings, land on floors
+    let newFeet = newPosition.y - half;
+    if (physics && movement.velocity.y > 0 &&
+        physics.isBlocked(this.player.position.x, this.player.position.z, newFeet + playerHeight - 0.05, newFeet + playerHeight, 0.3) &&
+        !this.onLadder) {
+      movement.velocity.y = 0;
+      newFeet = curFeet;
     }
-    
-    // Apply Y movement (already handled by gravity)
-    this.player.position.y = newPosition.y;
+    const landGround = physics ? physics.getGroundHeight(this.player.position.x, this.player.position.z, Math.max(newFeet, curFeet)) : 0;
+    if (newFeet < landGround) {
+      newFeet = landGround;
+      if (movement.velocity.y < 0) movement.velocity.y = 0;
+      movement.isGrounded = true;
+    }
+    this.player.position.y = newFeet + half;
   }
 
   private isPositionBlocked(position: THREE.Vector3, radius: number): boolean {
@@ -399,8 +444,11 @@ export class GameEngine {
     if (!this.player) return;
 
     // Update camera position to player position + eye height
+    // Eye sits just below the top of the head (works for standing and crouching)
+    const mv = this.player.getComponent<MovementComponent>('MovementComponent');
+    const h = mv ? (mv.isCrouching ? mv.crouchingHeight : mv.standingHeight) : 1.8;
     this.renderSystem.camera.position.copy(this.player.position);
-    this.renderSystem.camera.position.y += 1.6;
+    this.renderSystem.camera.position.y += h / 2 - 0.15;
 
     // Update camera rotation based on mouse movement
     const mouseDelta = this.inputSystem.getMouseDelta();

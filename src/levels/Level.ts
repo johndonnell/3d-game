@@ -30,6 +30,15 @@ export interface LevelObjective {
   current: number;
 }
 
+export interface LiftData {
+  mesh: THREE.Mesh; // BoxGeometry slab, direct child of level.geometry
+  bottomTop: number; // walkable top height at the bottom stop
+  topTop: number; // walkable top height at the top stop
+  thickness: number;
+  speed: number; // metres per second
+  pause: number; // seconds to wait at each end
+}
+
 export class Level {
   id: string;
   name: string;
@@ -38,6 +47,10 @@ export class Level {
   enemies: EnemySpawnData[];
   powerups: PowerupSpawnData[];
   objective: LevelObjective;
+  /** Climbable volumes (player climbs while inside one). */
+  ladders: THREE.Box3[] = [];
+  /** Moving platforms. */
+  lifts: LiftData[] = [];
 
   constructor(
       id: string,
