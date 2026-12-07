@@ -46,6 +46,7 @@ export class GameEngine {
   private weaponModel: WeaponModel | null;
   private levelPhysics: LevelPhysics | null = null;
   private onLadder = false;
+  private reloadKeyHeld = false;
   private enemyAIs: EnemyAI[];
   private lastPlayerPosition: THREE.Vector3;
 
@@ -125,7 +126,7 @@ export class GameEngine {
     const activeWeapon = weaponComponent.getActiveWeapon();
     const initialWeaponId = activeWeapon ? activeWeapon.id : 'laser-gun';
     this.weaponModel = new WeaponModel(initialWeaponId);
-    this.renderSystem.addToScene(this.weaponModel.getModel());
+    this.renderSystem.setViewModel(this.weaponModel.getRenderer());
     
     // Spawn enemies from level data
     this.spawnEnemies();
@@ -332,6 +333,22 @@ export class GameEngine {
       if (this.inputSystem.isKeyPressed('Mouse2')) {
         this.fireWeapon(weaponComponent, 'secondary');
       }
+      
+      // Reload (R key, on press)
+      const reloadKey = this.inputSystem.isKeyPressed('KeyR');
+      if (reloadKey && !this.reloadKeyHeld) this.reloadWeapon(weaponComponent);
+      this.reloadKeyHeld = reloadKey;
+      
+      // Update weapon component (reload timing); auto-reload on empty starts the animation too
+      weaponComponent.update(deltaTime);
+      if (this.weaponModel && weaponComponent.isReloading() && !this.weaponModel.isReloading()) {
+        this.weaponModel.reload(weaponComponent.getReloadDuration() * (1 - weaponComponent.getReloadProgress()));
+      }
+      
+      // Sprint pose for weapon model
+      if (this.weaponModel) {
+        this.weaponModel.setSprinting(this.inputSystem.isKeyPressed('ShiftLeft') && moveDirection.length() > 0);
+      }
     }
 
     // ---- Vertical movement: ground, stairs, lifts, ladders ----
@@ -493,16 +510,8 @@ export class GameEngine {
       const direction = new THREE.Vector3(0, 0, -1);
       direction.applyQuaternion(this.renderSystem.camera.quaternion);
 
-      // Calculate fire position from weapon barrel tip
-      const weaponOffset = new THREE.Vector3(0.3, -0.3, -0.5);
-      weaponOffset.applyQuaternion(this.renderSystem.camera.quaternion);
-
-      const firePosition = this.renderSystem.camera.position.clone();
-      firePosition.add(weaponOffset);
-
-      // Add barrel tip offset (forward from weapon position)
-      const barrelTipOffset = direction.clone().multiplyScalar(this.weaponModel.getBarrelTipOffset());
-      firePosition.add(barrelTipOffset);
+      // Fire from the on-screen muzzle of the first-person weapon
+      const firePosition = this.weaponModel.getMuzzleWorldPosition(this.renderSystem.camera);
 
       // Get current weapon ID
       const currentWeapon = weaponComponent.getActiveWeapon();
@@ -524,6 +533,15 @@ export class GameEngine {
         this.weaponModel.kick(mode === 'secondary' ? 1.4 : weaponId === 'machinegun' ? 0.5 : 1);
       }
     }
+
+  private reloadWeapon(weaponComponent: WeaponComponent): void {
+    if (!this.weaponModel) return;
+    
+    // Component owns the timing; the model plays the matching animation
+    if (weaponComponent.reload()) {
+      this.weaponModel.reload(weaponComponent.getReloadDuration());
+    }
+  }
 
 
 
