@@ -23,6 +23,7 @@ import { EnemyAI } from './enemies/EnemyAI';
 import { EnemyFactory } from './enemies/EnemyFactory';
 import { GameState, EntityType } from './types';
 import { PathfindingSystem } from './wallcrawling/PathfindingSystem';
+import { updateGruntRig, triggerAttack, triggerHit, triggerDeath, isDeathComplete } from './enemies/GruntRig';
 
 export class GameEngine {
   private entityManager: EntityManager;
@@ -516,6 +517,10 @@ export class GameEngine {
 
         if (projectile) {
           this.projectileSystem.addEnemyProjectile(projectile);
+          // Trigger attack animation for grunts
+          if (ai.enemyType === 'GRUNT' && (ai.entity as any).mesh) {
+            triggerAttack((ai.entity as any).mesh);
+          }
         }
 
         // Update enemy mesh position
@@ -533,33 +538,29 @@ export class GameEngine {
             
             if (directionToPlayer.length() > 0) {
               const angle = Math.atan2(directionToPlayer.x, directionToPlayer.z);
-              // Add PI because grunt model faces negative Z by default (head at z=-1.1)
+              // Add PI because grunt model faces negative Z by default
               (ai.entity as any).mesh.rotation.y = angle + Math.PI;
             }
             
-            // Animate grunt legs for walking
+            // Calculate grunt movement speed from actual position change
             const mesh = (ai.entity as any).mesh;
-            if (mesh.animationTime !== undefined) {
-              mesh.animationTime += deltaTime * 8; // Animation speed
-              
-              // Find leg meshes and animate them
-              const frontLegLeft = mesh.getObjectByName('frontLegLeft');
-              const frontLegRight = mesh.getObjectByName('frontLegRight');
-              const backLegLeft = mesh.getObjectByName('backLegLeft');
-              const backLegRight = mesh.getObjectByName('backLegRight');
-              
-              if (frontLegLeft && frontLegRight && backLegLeft && backLegRight) {
-                // Alternating leg movement (front left with back right, front right with back left)
-                const swingAmount = 0.15;
-                const swing = Math.sin(mesh.animationTime) * swingAmount;
-                
-                frontLegLeft.rotation.x = swing;
-                backLegRight.rotation.x = swing;
-                
-                frontLegRight.rotation.x = -swing;
-                backLegLeft.rotation.x = -swing;
-              }
+            let gruntSpeed = 0;
+            if (mesh._lastPosition) {
+              const dx = ai.entity.position.x - mesh._lastPosition.x;
+              const dz = ai.entity.position.z - mesh._lastPosition.z;
+              gruntSpeed = Math.sqrt(dx * dx + dz * dz) / deltaTime;
             }
+            mesh._lastPosition = ai.entity.position.clone();
+            
+            // Track health for hit detection
+            const health = ai.entity.getComponent<HealthComponent>('HealthComponent');
+            if (health && mesh._lastHealth !== undefined && health.health < mesh._lastHealth) {
+              triggerHit(mesh);
+            }
+            mesh._lastHealth = health ? health.health : 0;
+            
+            // Update the procedural rig animation
+            updateGruntRig(mesh, deltaTime, gruntSpeed);
           } else if (ai.enemyType === 'SOLDIER') {
             // Floating snake - hover above ground with wave animation
             const mesh = (ai.entity as any).mesh;
@@ -693,9 +694,22 @@ export class GameEngine {
           }
         }
 
-        // Remove dead enemies
+        // Handle dead enemies with death animation
         if (!ai.isAlive()) {
-          this.destroyEnemy(ai.entity);
+          const mesh = (ai.entity as any).mesh;
+          if (ai.enemyType === 'GRUNT' && mesh) {
+            // Check if death animation started
+            if (!mesh._deathTriggered) {
+              triggerDeath(mesh);
+              mesh._deathTriggered = true;
+            }
+            // Wait for death animation to complete
+            if (isDeathComplete(mesh)) {
+              this.destroyEnemy(ai.entity);
+            }
+          } else {
+            this.destroyEnemy(ai.entity);
+          }
         }
       }
     }

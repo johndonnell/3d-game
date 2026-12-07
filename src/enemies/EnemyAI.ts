@@ -351,13 +351,15 @@ export class EnemyAI {
         }
 
         // Make the grunt face the player
+        // Model's forward is -Z (head facing -Z), so we rotate to point -Z toward player
         if (this.model) {
           const lookDirection = new THREE.Vector3()
             .subVectors(playerPosition, this.entity.position);
           lookDirection.y = 0;
 
           if (lookDirection.length() > 0.01) {
-            const targetRotation = Math.atan2(lookDirection.x, lookDirection.z) + Math.PI;
+            // atan2(x, z) gives angle from +Z; we want -Z to face player, so no +PI offset
+            const targetRotation = Math.atan2(lookDirection.x, lookDirection.z);
             this.model.rotation.y = targetRotation;
           }
         }
