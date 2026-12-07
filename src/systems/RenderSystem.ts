@@ -4,12 +4,37 @@
 
 import * as THREE from 'three';
 import { RenderQuality } from '../types';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { applyToonStyle } from '../rendering/ToonStyle';
+
+/** Anime-style sky: soft vertical gradient from deep blue to warm peach. */
+function createSkyTexture(): THREE.Texture | null {
+  const canvas = document.createElement('canvas');
+  canvas.width = 4;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const g = ctx.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, '#3a6fd8');
+  g.addColorStop(0.55, '#8fc6ff');
+  g.addColorStop(1, '#ffd9c2');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 4, 256);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
 export class RenderSystem {
   renderer: THREE.WebGLRenderer | null;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
   private canvas: HTMLCanvasElement | null;
   private renderQuality: RenderQuality;
   private frustumCullingEnabled: boolean;
@@ -40,19 +65,49 @@ export class RenderSystem {
       this.renderer.shadowMap.type = THREE.PCFShadowMap;
     }
     
-    // Set up scene
-    this.scene.background = new THREE.Color(0x87CEEB); // Sky blue
-    
-    // Add ambient light
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
-    this.scene.add(ambientLight);
-    
-    // Add directional light
-    const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
-    directionalLight.position.set(10, 20, 10);
+    // Color pipeline: keep anime colors punchy
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+
+    // Set up scene: gradient sky + soft fog for depth
+    const sky = createSkyTexture();
+    this.scene.background = sky ?? new THREE.Color(0x8fc6ff);
+    this.scene.fog = new THREE.Fog(0xcfe6ff, 40, 220);
+
+    // Soft sky/ground fill instead of flat ambient
+    const hemi = new THREE.HemisphereLight(0xdcecff, 0x9a86c0, 1.6);
+    this.scene.add(hemi);
+
+    // Key light (warm sun) with crisp cel-style shadow
+    const directionalLight = new THREE.DirectionalLight(0xfff0dc, 2.2);
+    directionalLight.position.set(30, 50, 20);
     directionalLight.castShadow = true;
+    directionalLight.shadow.mapSize.set(2048, 2048);
+    const sc = directionalLight.shadow.camera;
+    sc.left = -80; sc.right = 80; sc.top = 80; sc.bottom = -80;
+    sc.near = 1; sc.far = 200;
+    directionalLight.shadow.bias = -0.0005;
+    directionalLight.shadow.normalBias = 0.05;
     this.scene.add(directionalLight);
-    
+
+    // Cool rim light from behind for the characteristic anime edge glow
+    const rimLight = new THREE.DirectionalLight(0x9fc8ff, 1.0);
+    rimLight.position.set(-30, 20, -25);
+    this.scene.add(rimLight);
+
+    // Post-processing: multisampled HDR target -> bloom -> tone map
+    if (this.renderQuality !== RenderQuality.LOW) {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const target = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 });
+      this.composer = new EffectComposer(this.renderer, target);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.35, 0.3, 0.92);
+      this.composer.addPass(this.bloomPass);
+      this.composer.addPass(new OutputPass());
+    }
+
     // Handle window resize
     window.addEventListener('resize', this.handleResize.bind(this));
   }
@@ -82,6 +137,7 @@ export class RenderSystem {
     this.camera.updateProjectionMatrix();
     
     this.renderer.setSize(width, height);
+    this.composer?.setSize(width, height);
   }
 
   render(): void {
@@ -90,7 +146,11 @@ export class RenderSystem {
     // Frustum culling is handled automatically by Three.js
     // We just need to ensure objects have their frustumCulled property set
     
-    this.renderer.render(this.scene, this.camera);
+    if (this.composer) {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   resize(width: number, height: number): void {
@@ -100,9 +160,11 @@ export class RenderSystem {
     this.camera.updateProjectionMatrix();
     
     this.renderer.setSize(width, height);
+    this.composer?.setSize(width, height);
   }
 
   addToScene(object: THREE.Object3D): void {
+    applyToonStyle(object);
     this.scene.add(object);
   }
 
@@ -144,6 +206,7 @@ export class RenderSystem {
   dispose(): void {
     window.removeEventListener('resize', this.handleResize.bind(this));
     
+    this.composer?.dispose();
     if (this.renderer) {
       this.renderer.dispose();
     }

@@ -13,8 +13,8 @@ export function createLevel1(): Level {
     current: 0,
   });
 
-  const floorMaterial = new THREE.MeshStandardMaterial({ color: 0x606060 });
-  const wallMaterial = new THREE.MeshStandardMaterial({ color: 0x303030 });
+  const floorMaterial = new THREE.MeshStandardMaterial({ color: 0x9a968c });
+  const wallMaterial = new THREE.MeshStandardMaterial({ color: 0x6b7088 });
 
   const wallHeight = 5;
   const wallThickness = 0.5;

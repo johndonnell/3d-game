@@ -472,6 +472,7 @@ export class GameEngine {
 
         // Add muzzle flash effect
         this.projectileSystem.createMuzzleFlash(firePosition, mode, weaponId);
+        this.weaponModel.kick(mode === 'secondary' ? 1.4 : weaponId === 'machinegun' ? 0.5 : 1);
       }
     }
 

@@ -49,6 +49,105 @@
       transform: translateX(-50%);
     }
     
+    /* Title screen: sits above the HUD; clicks pass through to the canvas */
+    #title-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 2000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      color: #fff;
+      background:
+        radial-gradient(ellipse at center, rgba(20, 30, 70, 0.35) 0%, rgba(8, 10, 30, 0.85) 75%),
+        linear-gradient(180deg, #3a6fd8 0%, #8fc6ff 55%, #ffd9c2 100%);
+      transition: opacity 0.4s ease;
+    }
+    #title-screen.ready {
+      background: radial-gradient(ellipse at center, rgba(20, 30, 70, 0.25) 0%, rgba(8, 10, 30, 0.8) 80%);
+      backdrop-filter: blur(3px);
+    }
+    #title-screen.hidden {
+      opacity: 0;
+    }
+    #title-screen.gone {
+      display: none;
+    }
+    body.menu #crosshair {
+      display: none;
+    }
+    .title-panel {
+      text-align: center;
+      animation: hudSlideIn 0.6s ease-out both;
+    }
+    .title-logo {
+      margin: 0;
+      font-family: 'Orbitron', Arial, sans-serif;
+      font-weight: 900;
+      font-size: clamp(48px, 9vw, 120px);
+      letter-spacing: 0.08em;
+      line-height: 1;
+      text-shadow: 0 0 24px rgba(0, 200, 255, 0.7), 0 4px 0 #140a24;
+    }
+    .title-logo span {
+      color: #00e5ff;
+      margin-left: 0.2em;
+    }
+    .title-sub {
+      margin: 12px 0 40px;
+      font-family: 'Rajdhani', Arial, sans-serif;
+      font-size: 22px;
+      letter-spacing: 0.4em;
+      text-transform: uppercase;
+      opacity: 0.85;
+    }
+    .title-start {
+      margin: 0 0 40px;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: #ffd166;
+    }
+    #title-screen.ready .title-start {
+      animation: hudPulse 1.6s ease-in-out infinite;
+    }
+    #title-screen .when-ready,
+    #title-screen.ready .when-loading {
+      display: none;
+    }
+    #title-screen.ready .when-ready {
+      display: inline;
+    }
+    .title-controls {
+      list-style: none;
+      margin: 0;
+      padding: 16px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px 24px;
+      justify-content: center;
+      max-width: 640px;
+      font-family: 'Rajdhani', Arial, sans-serif;
+      font-size: 16px;
+      background: rgba(10, 14, 30, 0.6);
+      border: 1px solid rgba(0, 229, 255, 0.5);
+      border-radius: 8px;
+    }
+    .title-controls kbd {
+      display: inline-block;
+      min-width: 1.4em;
+      margin-right: 3px;
+      padding: 1px 6px;
+      font-family: 'Orbitron', Arial, sans-serif;
+      font-size: 12px;
+      text-align: center;
+      border: 1px solid rgba(255, 255, 255, 0.6);
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.08);
+    }
+
     /* HUD Animations */
     @keyframes hudPulse {
       0%, 100% {
@@ -76,6 +175,25 @@
 <body>
   <canvas id="game-canvas"></canvas>
   <div id="crosshair"></div>
+  <div id="title-screen" class="loading">
+    <div class="title-panel">
+      <h1 class="title-logo">FPS<span>GAME</span></h1>
+      <p class="title-sub">Facility Complex</p>
+      <p class="title-start">
+        <span class="when-loading">Loading…</span>
+        <span class="when-ready">Click to play</span>
+      </p>
+      <ul class="title-controls">
+        <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</li>
+        <li><kbd>Shift</kbd> Run</li>
+        <li><kbd>C</kbd> Crouch</li>
+        <li><kbd>Space</kbd> Jump</li>
+        <li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> Weapons</li>
+        <li><kbd>LMB</kbd> Fire</li>
+        <li><kbd>RMB</kbd> Alt fire</li>
+      </ul>
+    </div>
+  </div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

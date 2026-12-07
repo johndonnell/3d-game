@@ -16,8 +16,27 @@ window.addEventListener('DOMContentLoaded', async () => {
     return;
   }
 
+  const titleScreen = document.getElementById('title-screen');
+  document.body.classList.add('menu');
+
   const game = new GameEngine();
-  await game.initialize(canvas);
+  try {
+    await game.initialize(canvas);
+  } catch (err) {
+    console.error(err);
+    const msg = document.createElement('div');
+    msg.style.cssText =
+      'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;' +
+      'background:#111;color:#fff;font:16px sans-serif;text-align:center;padding:2em;z-index:9999';
+    msg.innerHTML =
+      '<div style="max-width:40em;line-height:1.6">' +
+      'WebGL is not available in this browser.<br><br>' +
+      'Turn on hardware acceleration, or fully restart the browser, then reload.<br>' +
+      'Check <code>chrome://gpu</code> to see if WebGL is disabled.</div>';
+    document.body.appendChild(msg);
+    titleScreen?.classList.add('gone');
+    return;
+  }
   
   // Register and load level
   const level1 = createLevel1();
@@ -27,12 +46,21 @@ window.addEventListener('DOMContentLoaded', async () => {
   // Create player entity
   game.createPlayer();
   
+  // Draw the level once so it shows, blurred, behind the title screen
+  game.render();
+  titleScreen?.classList.add('ready');
+
   console.log('Game initialized. Click to start and lock pointer...');
   
-  // Start game on canvas click
+  // Start game on canvas click (title screen lets clicks through)
   canvas.addEventListener('click', () => {
     if (game.getGameState() === 'MENU') {
       game.start();
+      document.body.classList.remove('menu');
+      if (titleScreen) {
+        titleScreen.classList.add('hidden');
+        setTimeout(() => titleScreen.classList.add('gone'), 400);
+      }
       console.log('Game started!');
     }
   }, { once: true });
