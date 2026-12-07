@@ -52,6 +52,9 @@ function toToonMaterial(src: THREE.Material): THREE.Material {
     depthTest: src.depthTest,
     depthWrite: src.depthWrite,
     alphaTest: src.alphaTest,
+    polygonOffset: src.polygonOffset,
+    polygonOffsetFactor: src.polygonOffsetFactor,
+    polygonOffsetUnits: src.polygonOffsetUnits,
     visible: src.visible,
     gradientMap: getToonGradient(),
   });

@@ -5,6 +5,8 @@
 import * as THREE from 'three';
 import { Level } from './Level';
 import { EnemyType, PowerupType } from '../types';
+import { LevelArt, roomAccent } from './LevelArt';
+import { applyToonStyle } from '../rendering/ToonStyle';
 
 export function createLevel1(): Level {
   const level = new Level('level1', 'Facility Complex', {
@@ -13,17 +15,15 @@ export function createLevel1(): Level {
     current: 0,
   });
 
-  const floorMaterial = new THREE.MeshStandardMaterial({ color: 0x9a968c });
-  const wallMaterial = new THREE.MeshStandardMaterial({ color: 0x6b7088 });
-
   const wallHeight = 5;
   const wallThickness = 0.5;
+  const art = new LevelArt(wallHeight);
 
   // Helper to create a complete floor
   const createFloor = (x: number, z: number, width: number, depth: number) => {
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(width, depth),
-      floorMaterial
+      art.floorMaterial(width, depth)
     );
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(x, 0, z);
@@ -35,10 +35,11 @@ export function createLevel1(): Level {
   const createWall = (x: number, z: number, width: number, depth: number) => {
     const wall = new THREE.Mesh(
       new THREE.BoxGeometry(width, wallHeight, depth),
-      wallMaterial
+      art.wallMaterial(width, depth)
     );
     wall.position.set(x, wallHeight / 2, z);
     level.addGeometry(wall);
+    art.decorateWall(x, z, width, depth, roomAccent(x, z));
   };
 
   // Create a simple 3x3 grid layout with central hub and 8 surrounding areas
@@ -209,6 +210,63 @@ export function createLevel1(): Level {
   // East wall with doorway
   createWall(-roomSize * 2 + halfRoom, roomSize * 2 - halfRoom + 4, wallThickness, 8);
   createWall(-roomSize * 2 + halfRoom, roomSize * 2 + halfRoom - 4, wallThickness, 8);
+
+  // ===== SET DRESSING =====
+  // Corridors: [centerX, centerZ, walk axis]
+  const corridors: Array<[number, number, 'x' | 'z']> = [
+    [0, -roomSize, 'z'], [0, roomSize, 'z'],
+    [roomSize, 0, 'x'], [-roomSize, 0, 'x'],
+    [roomSize, -roomSize * 2, 'x'], [-roomSize, -roomSize * 2, 'x'],
+    [roomSize, roomSize * 2, 'x'], [-roomSize, roomSize * 2, 'x'],
+  ];
+  for (const [cx, cz, axis] of corridors) {
+    art.decorateCorridor(cx, cz, axis, roomSize, corridorWidth);
+    // A doorway at each end, where the corridor meets a room
+    for (const end of [-1, 1]) {
+      const dx = axis === 'x' ? cx + end * halfRoom : cx;
+      const dz = axis === 'z' ? cz + end * halfRoom : cz;
+      // Accent of the room the doorway opens into
+      const rx = axis === 'x' ? cx + end * roomSize : cx;
+      const rz = axis === 'z' ? cz + end * roomSize : cz;
+      art.addDoorway(dx, dz, axis, corridorWidth, roomAccent(rx, rz));
+    }
+  }
+
+  // Rooms: corner pillars, cover crates, a coloured light
+  const rooms: Array<[number, number]> = [];
+  for (const rx of [-1, 0, 1]) {
+    for (const rz of [-1, 0, 1]) {
+      rooms.push([rx * roomSize * 2, rz * roomSize * 2]);
+    }
+  }
+  const crateSpots: Array<[number, number, number]> = [
+    // [x, z, size] relative to room centre, against the side walls, clear of doorways and spawns
+    [9.0, 5.6, 1.2], [9.1, 4.3, 0.9], [-9.0, -5.6, 1.2], [-9.1, -4.3, 0.9],
+  ];
+  for (const [rcx, rcz] of rooms) {
+    const accent = roomAccent(rcx, rcz);
+    const inset = halfRoom - 0.75;
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        for (const m of art.createPillar(rcx + sx * inset, rcz + sz * inset, 1)) level.addGeometry(m);
+      }
+    }
+    crateSpots.forEach(([ox, oz, size], i) => {
+      level.addGeometry(art.createCrate(rcx + ox, rcz + oz, size, (i % 2) * 0.25));
+    });
+    // Stacked crate on top of the big one
+    level.addGeometry(art.createCrate(rcx + 9.0, rcz + 5.6, 0.8, 0.4, 1.2));
+
+    const light = new THREE.PointLight(accent, 18, 22, 1.6);
+    light.position.set(rcx, wallHeight - 0.6, rcz);
+    level.geometry.add(light);
+  }
+  art.addFloorEmblem(0, 0, roomAccent(0, 0));
+
+  for (const mesh of art.buildDecorMeshes()) level.geometry.add(mesh);
+
+  // Anime look for the whole level (toon shading + ink outlines on solid shapes)
+  applyToonStyle(level.geometry);
 
   // Player spawn
   level.spawnPoints.push({
