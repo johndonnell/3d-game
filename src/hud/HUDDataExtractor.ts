@@ -75,6 +75,22 @@ export class HUDDataExtractor {
       lastFireTime: currentWeapon.lastFireTime,
     };
 
+    // Magazine-based WeaponComponent: read its API directly
+    const wc = weaponComponent as unknown as Partial<{
+      getCurrentMagazineAmmo(): number;
+      getMagazineCapacity(): number;
+      isReloading(): boolean;
+      getReloadProgress(): number;
+    }>;
+    if (typeof wc.getCurrentMagazineAmmo === 'function') {
+      data.magazine = wc.getCurrentMagazineAmmo();
+      data.reserve = ammo;
+      data.magazineSize = wc.getMagazineCapacity?.();
+      data.reloading = !!wc.isReloading?.();
+      data.reloadProgress = wc.getReloadProgress?.();
+      return data;
+    }
+
     const sources = [weaponComponent, currentWeapon];
     const magazine = asNumber(probe(MAGAZINE_KEYS, currentWeapon, ...sources));
     if (magazine !== undefined) {

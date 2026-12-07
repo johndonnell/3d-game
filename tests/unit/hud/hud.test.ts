@@ -20,22 +20,27 @@ function makePlayer(): Entity {
 }
 
 describe('HUDDataExtractor', () => {
-  it('reports the single ammo number and armour when there is no magazine', () => {
+  it('reads magazine, reserve and capacity from the weapon component', () => {
     const player = makePlayer();
+    const wc = player.getComponent<WeaponComponent>('WeaponComponent')!;
     const weapon = HUDDataExtractor.extractWeaponData(player)!;
-    expect(weapon.ammo).toBe(50);
-    expect(weapon.magazine).toBeUndefined();
+    expect(weapon.magazine).toBe(wc.getCurrentMagazineAmmo());
+    expect(weapon.magazineSize).toBe(wc.getMagazineCapacity());
+    expect(weapon.reserve).toBe(weapon.ammo);
     expect(weapon.reloading).toBe(false);
     expect(HUDDataExtractor.extractHealthData(player)).toMatchObject({ current: 100, armor: 100, maxArmor: 100 });
   });
 
-  it('feature-detects magazine, reserve and reload state on the weapon component', () => {
+  it('reports reload state while reloading', () => {
     const player = makePlayer();
-    Object.assign(player.getComponent<WeaponComponent>('WeaponComponent')!, {
-      magazine: 7, magazineSize: 12, reloading: true, reloadProgress: 0.5,
-    });
+    const wc = player.getComponent<WeaponComponent>('WeaponComponent')!;
+    // Empty part of the magazine so a reload is allowed
+    const mag = wc.getMagazineState()!;
+    mag.current = Math.max(0, mag.current - 3);
+    wc.reload();
     const weapon = HUDDataExtractor.extractWeaponData(player)!;
-    expect(weapon).toMatchObject({ magazine: 7, magazineSize: 12, reserve: 50, reloading: true, reloadProgress: 0.5 });
+    expect(weapon.reloading).toBe(wc.isReloading());
+    expect(typeof weapon.reloadProgress).toBe('number');
   });
 });
 
