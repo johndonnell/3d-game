@@ -20,6 +20,7 @@ import { HealthComponent } from '../components/HealthComponent';
 import { RenderSystem } from './RenderSystem';
 import { EntityType } from '../types';
 import { EnemyProjectile } from '../enemies/EnemyAI';
+import { findLevel, segmentHit, hasLineOfSight } from '../levels/ColliderCache';
 
 interface PlayerProjectile {
   position: THREE.Vector3;
@@ -209,7 +210,21 @@ export class ProjectileSystem {
       const projectile = this.playerProjectiles[i];
 
       // Update position
+      const prev = projectile.position.clone();
       projectile.position.add(projectile.velocity.clone().multiplyScalar(deltaTime));
+
+      // Walls and cover stop shots (swept test, so fast shots cannot tunnel through)
+      const wallHit = this.hitWorld(prev, projectile.position);
+      if (wallHit) {
+        projectile.position.copy(wallHit);
+        if (projectile.isExplosive && projectile.explosionRadius) {
+          // Pull back slightly so the blast starts on the near side of the wall
+          const back = prev.clone().sub(wallHit).normalize().multiplyScalar(0.3);
+          this.createExplosion(wallHit.clone().add(back), projectile.explosionRadius, projectile.damage);
+        }
+        this.removePlayerProjectile(i);
+        continue;
+      }
 
       if (projectile.mesh) {
         projectile.mesh.position.copy(projectile.position);
@@ -283,7 +298,7 @@ export class ProjectileSystem {
       if (!enemy.active) continue;
 
       const distance = position.distanceTo(enemy.position);
-      if (distance <= radius) {
+      if (distance <= radius && this.hasClearPath(position, enemy.position)) {
         const enemyHealth = enemy.getComponent<HealthComponent>('HealthComponent');
         if (enemyHealth) {
           // Apply full damage within explosion radius
@@ -300,7 +315,14 @@ export class ProjectileSystem {
       const projectile = this.enemyProjectiles[i];
 
       // Update position
+      const prev = projectile.position.clone();
       projectile.position.add(projectile.velocity.clone().multiplyScalar(deltaTime));
+
+      // Walls and cover stop enemy shots too
+      if (this.hitWorld(prev, projectile.position)) {
+        this.removeEnemyProjectile(i);
+        continue;
+      }
 
       if (projectile.mesh) {
         projectile.mesh.position.copy(projectile.position);
@@ -336,6 +358,23 @@ export class ProjectileSystem {
         this.removeEnemyProjectile(i);
       }
     }
+  }
+
+  /** First wall/cover/floor point on the segment, or null if clear. */
+  private hitWorld(from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3 | null {
+    if (to.y <= 0) {
+      // Ground floor (a plane, not a box)
+      const t = from.y > 0 ? from.y / (from.y - to.y) : 0;
+      return from.clone().lerp(to, t);
+    }
+    const level = findLevel(this.renderSystem.scene);
+    return level ? segmentHit(level, from, to) : null;
+  }
+
+  /** Explosions do not hurt enemies behind walls. */
+  private hasClearPath(from: THREE.Vector3, to: THREE.Vector3): boolean {
+    const level = findLevel(this.renderSystem.scene);
+    return level ? hasLineOfSight(level, from, to) : true;
   }
 
   private checkProjectileEnemyCollision(projectile: PlayerProjectile): Entity | null {

@@ -88,3 +88,31 @@ describe('createLevel1', () => {
     expect(ph.isBlocked(sp.x, sp.z, 0, 1.8, 0.6)).toBe(false);
   });
 });
+
+import { segmentHit, hasLineOfSight } from '../../../src/levels/ColliderCache';
+
+describe('shots and line of sight', () => {
+  const level = new Level('los', 'los', { type: 'eliminate_all', target: 0, current: 0 });
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(4, 3, 0.5), new THREE.MeshBasicMaterial());
+  wall.position.set(0, 1.5, 0);
+  level.addGeometry(wall);
+  const low = new THREE.Mesh(new THREE.BoxGeometry(4, 1.3, 0.5), new THREE.MeshBasicMaterial());
+  low.position.set(10, 0.65, 0);
+  level.addGeometry(low);
+
+  it('a wall blocks a shot and reports the hit point on its face', () => {
+    const hit = segmentHit(level.geometry, new THREE.Vector3(0, 1, -5), new THREE.Vector3(0, 1, 5));
+    expect(hit).not.toBeNull();
+    expect(hit!.z).toBeCloseTo(-0.25, 2);
+  });
+
+  it('a shot that stops short of the wall is clear', () => {
+    expect(segmentHit(level.geometry, new THREE.Vector3(0, 1, -5), new THREE.Vector3(0, 1, -1))).toBeNull();
+  });
+
+  it('low cover hides a crouching target but not a standing one', () => {
+    const shooter = new THREE.Vector3(10, 1, -8);
+    expect(hasLineOfSight(level.geometry, shooter, new THREE.Vector3(10, 0.68, 1))).toBe(false);
+    expect(hasLineOfSight(level.geometry, shooter, new THREE.Vector3(10, 1.35, 1))).toBe(true);
+  });
+});

@@ -561,6 +561,11 @@ export class GameEngine {
         const ai = this.enemyAIs[i];
 
         // Update AI and get projectile if enemy attacks
+        // Enemies aim at the upper chest: low cover hides a crouching player, not a standing one
+        const mvc = this.player.getComponent<MovementComponent>('MovementComponent');
+        const ph = mvc ? (mvc.isCrouching ? mvc.crouchingHeight : mvc.standingHeight) : 1.8;
+        ai.aimTarget = (ai.aimTarget ?? new THREE.Vector3()).copy(this.player.position);
+        ai.aimTarget.y += ph * 0.25; // centre is at half height, so +25% = 75% of height
         const projectile = ai.update(deltaTime, this.player.position);
 
         if (projectile) {

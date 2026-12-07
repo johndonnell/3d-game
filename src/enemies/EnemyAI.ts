@@ -3,7 +3,7 @@
  */
 
 import * as THREE from 'three';
-import { findLevel, isPointBlocked } from '../levels/ColliderCache';
+import { findLevel, isPointBlocked, hasLineOfSight } from '../levels/ColliderCache';
 import { Entity } from '../core/Entity';
 import { HealthComponent } from '../components/HealthComponent';
 import { EnemyConfig } from './EnemyConfig';
@@ -28,6 +28,8 @@ export class EnemyAI {
   config: EnemyConfig;
   enemyType: EnemyType;
   private lastAttackTime: number;
+  /** Where to shoot (set by the engine: the player's upper chest). Falls back to playerPosition. */
+  aimTarget: THREE.Vector3 | null = null;
   private movementTimer: number;
   private movementDirection: THREE.Vector3;
   private spawnPosition: THREE.Vector3;
@@ -356,11 +358,21 @@ export class EnemyAI {
       return null;
     }
 
+    const target = this.aimTarget ?? playerPosition;
+
+    // Hold fire without a clear line of sight: cover works both ways
+    if (this.scene) {
+      const level = findLevel(this.scene);
+      if (level && !hasLineOfSight(level, this.entity.position, target)) {
+        return null;
+      }
+    }
+
     this.lastAttackTime = now;
 
     // Calculate direction to player
     const direction = new THREE.Vector3()
-      .subVectors(playerPosition, this.entity.position)
+      .subVectors(target, this.entity.position)
       .normalize();
 
     // Create projectile

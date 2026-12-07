@@ -42,6 +42,46 @@ export function getStaticBoxes(level: THREE.Object3D): THREE.Box3[] {
   return boxes;
 }
 
+const _ray = new THREE.Ray();
+const _dir = new THREE.Vector3();
+const _hit = new THREE.Vector3();
+
+/**
+ * First solid box hit by the segment from -> to (walls, cover, crates, steps,
+ * floors of upper levels). Returns the hit point, or null when the path is clear.
+ */
+export function segmentHit(level: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3 | null {
+  _dir.subVectors(to, from);
+  const len = _dir.length();
+  if (len < 1e-6) return null;
+  _dir.divideScalar(len);
+  _ray.set(from, _dir);
+
+  const minX = Math.min(from.x, to.x), maxX = Math.max(from.x, to.x);
+  const minY = Math.min(from.y, to.y), maxY = Math.max(from.y, to.y);
+  const minZ = Math.min(from.z, to.z), maxZ = Math.max(from.z, to.z);
+
+  let best = Infinity;
+  let bestPoint: THREE.Vector3 | null = null;
+  for (const b of getStaticBoxes(level)) {
+    // Cheap reject: box and segment bounds do not overlap
+    if (b.max.x < minX || b.min.x > maxX || b.max.y < minY || b.min.y > maxY || b.max.z < minZ || b.min.z > maxZ) continue;
+    const p = _ray.intersectBox(b, _hit);
+    if (!p) continue;
+    const d = p.distanceTo(from);
+    if (d <= len && d < best) {
+      best = d;
+      bestPoint = p.clone();
+    }
+  }
+  return bestPoint;
+}
+
+/** True when nothing solid lies between the two points. */
+export function hasLineOfSight(level: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3): boolean {
+  return segmentHit(level, from, to) === null;
+}
+
 /** Point-in-expanded-box test against the cached boxes (same rule as before). */
 export function isPointBlocked(level: THREE.Object3D, p: THREE.Vector3, radius: number): boolean {
   for (const b of getStaticBoxes(level)) {
