@@ -46,6 +46,11 @@ window.addEventListener('DOMContentLoaded', async () => {
   // Create player entity
   game.createPlayer();
   
+  // Dev-only handle for debugging and automated checks
+  if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
+    (window as unknown as { __game: GameEngine }).__game = game;
+  }
+
   // Draw the level once so it shows, blurred, behind the title screen
   game.render();
   titleScreen?.classList.add('ready');
