@@ -12,7 +12,7 @@ export interface WeaponSelectorData {
   activeIndex: number;
 }
 
-const SLOT_COUNT = 3;
+export const SLOT_COUNT = 4;
 const IDLE_MS = 2500;
 
 export class WeaponSelector extends HUDElement {

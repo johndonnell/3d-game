@@ -51,6 +51,34 @@ export const RELOAD_PHASES = {
 /** Fraction of the rack span spent pulling; the rest is the snap home. */
 export const RACK_PEAK = 0.6;
 
+export type ReloadPhases = { readonly [K in keyof typeof RELOAD_PHASES]: readonly [number, number] };
+
+/**
+ * Rocket launcher: the tube is already empty, so the support hand goes straight to
+ * the rocket on the hip, brings it up behind the tube, pushes it in from the rear,
+ * slaps it home and returns to the front grip. (Used with GunRig.loadFromPouch,
+ * which keeps the "magazine" at the pouch until `back` starts.)
+ */
+export const ROCKET_RELOAD_PHASES: ReloadPhases = {
+  poseIn: [0.0, 0.24],
+  release: [0.02, 0.07],
+  reach: [0.03, 0.22], // hand: grip -> rocket at the hip
+  grab: [0.18, 0.24],
+  out: [0.24, 0.25],
+  away: [0.25, 0.26],
+  back: [0.26, 0.5], // rocket carried up behind the tube
+  in: [0.5, 0.7], // pushed in from the rear
+  seat: [0.7, 0.76], // palm slap; the launcher jolts
+  letGo: [0.75, 0.79],
+  toRack: [0.77, 0.86], // (no rack part: hand heads for the grip)
+  rackGrab: [0.84, 0.86],
+  rack: [0.86, 0.87],
+  rackLetGo: [0.86, 0.87],
+  home: [0.86, 0.97],
+  regrip: [0.93, 0.99],
+  poseOut: [0.78, 1.0],
+};
+
 /** What the support hand is attached to. */
 export type HandAnchor = 'grip' | 'mag' | 'rack';
 export type ReloadPhase = 'idle' | 'reach' | 'out' | 'swap' | 'in' | 'seat' | 'rack' | 'return';
@@ -89,9 +117,8 @@ function idleFrame(): ReloadFrame {
 }
 
 /** Reload state at normalised time t (0..1). t outside the range returns the idle frame. */
-export function reloadFrame(t: number): ReloadFrame {
+export function reloadFrame(t: number, P: ReloadPhases = RELOAD_PHASES): ReloadFrame {
   if (!(t > 0 && t < 1)) return idleFrame();
-  const P = RELOAD_PHASES;
   const pose = easeInOut(seg(t, P.poseIn[0], P.poseIn[1])) * (1 - easeInOut(seg(t, P.poseOut[0], P.poseOut[1])));
 
   const magSlide = t < P.in[0] ? easeIn(seg(t, P.out[0], P.out[1])) : 1 - easeOut(seg(t, P.in[0], P.in[1]));
