@@ -62,6 +62,8 @@ const _sep: Vec2 = { x: 0, z: 0 };
 const _self: Vec2 = { x: 0, z: 0 };
 const sepScratch: Vec2[] = [];
 const UP = new THREE.Vector3(0, 1, 0);
+const _probe = new THREE.Vector3();
+const AVOID_ANGLES = [Math.PI / 4, -Math.PI / 4, Math.PI / 2, -Math.PI / 2, Math.PI * 0.75, -Math.PI * 0.75];
 
 export class CoverBrain {
   readonly input: CreatureInput = { state: 'idle', speed: 0, moveAngle: 0, aimPitch: 0, peekSide: 0 };
@@ -81,6 +83,7 @@ export class CoverBrain {
   private vel = new THREE.Vector3();
   private skirmishDir = Math.random() < 0.5 ? -1 : 1;
   private stuck = 0;
+  private avoidSide = Math.random() < 0.5 ? -1 : 1;
   private readonly preferredRange: number;
 
   constructor(
@@ -146,7 +149,7 @@ export class CoverBrain {
         wantFire = this.gun.fireOnMove && dist < this.preferredRange * 1.4;
         const dx = c.hide.x - pos.x, dz = c.hide.z - pos.z;
         if (dx * dx + dz * dz < 0.35 * 0.35) this.setMode('cover', 0.6 + Math.random() * 1.2);
-        else if (this.modeTime > 8) this.setMode('seek'); // could not get there
+        else if (this.modeTime > 6) this.setMode('seek'); // could not get there
         break;
       }
       case 'cover': {
@@ -277,6 +280,25 @@ export class CoverBrain {
     _self.x = pos.x; _self.z = pos.z;
     separation(_self, sepScratch, 0, _sep);
     dx += _sep.x * 0.8; dz += _sep.z * 0.8;
+
+    // Feel ahead: if the straight line runs into a crate or wall, turn to the
+    // first open direction (keeping the same side) so they walk around it
+    if (level && (dx !== 0 || dz !== 0)) {
+      const len = Math.sqrt(dx * dx + dz * dz);
+      const ux = dx / len, uz = dz / len;
+      _probe.set(pos.x + ux * 0.7, pos.y, pos.z + uz * 0.7);
+      if (isPointBlocked(level, _probe, 0.45)) {
+        for (const deg of AVOID_ANGLES) {
+          const a = deg * this.avoidSide;
+          const c = Math.cos(a), sn = Math.sin(a);
+          const rx = ux * c - uz * sn, rz = ux * sn + uz * c;
+          _probe.set(pos.x + rx * 0.7, pos.y, pos.z + rz * 0.7);
+          if (!isPointBlocked(level, _probe, 0.45)) { dx = rx * len; dz = rz * len; break; }
+        }
+      } else if (Math.random() < dt * 0.5) {
+        this.avoidSide = Math.random() < 0.5 ? -1 : 1;
+      }
+    }
 
     const speed = this.mode === 'peek' ? this.moveSpeed * 0.7 : this.moveSpeed;
     _to.set(dx * speed, 0, dz * speed);

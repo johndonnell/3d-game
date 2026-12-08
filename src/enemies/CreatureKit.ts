@@ -9,6 +9,10 @@ import {
   createNagaModel, updateNagaRig, triggerNagaFire, triggerNagaHit, triggerNagaDeath,
   isNagaDeathComplete, getNagaMuzzle,
 } from './NagaRig';
+import {
+  createLizardModel, updateLizardRig, triggerLizardFire, triggerLizardHit, triggerLizardDeath,
+  isLizardDeathComplete, getLizardMuzzle,
+} from './LizardRig';
 
 export interface CreatureKit {
   create(seed?: number): THREE.Group;
@@ -21,6 +25,17 @@ export interface CreatureKit {
 }
 
 const kits: Record<string, CreatureKit> = {
+  // Lizard gunman (pistol) takes the old HEAVY slot
+  HEAVY: {
+    create: createLizardModel,
+    update: updateLizardRig,
+    fire: triggerLizardFire,
+    hit: triggerLizardHit,
+    death: triggerLizardDeath,
+    deathComplete: isLizardDeathComplete,
+    muzzle: getLizardMuzzle,
+  },
+  // Naga gunner (SMG) takes the old SOLDIER slot
   SOLDIER: {
     create: createNagaModel,
     update: updateNagaRig,
