@@ -29,6 +29,7 @@ const MAGAZINE_CAPACITIES: Record<string, number> = {
   'pistol': 12,
   'machinegun': 30,
   'laser-gun': 20,  // Energy cells
+  'rocket-launcher': 1, // one rocket per tube
 };
 
 // Reload durations per weapon type (ms)
@@ -36,6 +37,7 @@ const RELOAD_DURATIONS: Record<string, number> = {
   'pistol': 1500,
   'machinegun': 2000,
   'laser-gun': 1800,
+  'rocket-launcher': 1100,
 };
 
 export class WeaponComponent extends BaseComponent {
@@ -103,6 +105,12 @@ export class WeaponComponent extends BaseComponent {
     return mag?.current ?? 0;
   }
   
+  /** Rounds in the magazine of the weapon with this id (any slot), 0 if none. */
+  getMagazineAmmoFor(weaponId: string): number {
+    const i = this.weapons.findIndex((w) => w.id === weaponId);
+    return i < 0 ? 0 : this.magazines.get(i)?.current ?? 0;
+  }
+
   /** Get magazine capacity */
   getMagazineCapacity(): number {
     const mag = this.magazines.get(this.activeWeaponIndex);

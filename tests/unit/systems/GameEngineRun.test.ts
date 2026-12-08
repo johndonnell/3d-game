@@ -157,6 +157,39 @@ describe('GameEngine game over and retry', { timeout: 30000 }, () => {
     expect(game.getRunStats().timeSeconds).toBe(0);
   });
 
+  it('switches to the rocket launcher with key 4 and cycles slots with the mouse wheel', () => {
+    const input = game.getInputSystem();
+    input.keys.set('Digit4', true);
+    game.update(0.016);
+    input.keys.set('Digit4', false);
+    expect(weapons(game).activeWeaponIndex).toBe(3);
+    expect(weapons(game).getActiveWeapon()!.id).toBe('rocket-launcher');
+    input.handleWheel({ deltaY: 100 }); // next: wraps to slot 1
+    game.update(0.016);
+    expect(weapons(game).activeWeaponIndex).toBe(0);
+    input.handleWheel({ deltaY: -100 }); // previous: back to the launcher
+    game.update(0.016);
+    expect(weapons(game).activeWeaponIndex).toBe(3);
+  });
+
+  it('a fired rocket empties the tube and the launcher reloads by itself', () => {
+    const input = game.getInputSystem();
+    input.keys.set('Digit4', true);
+    game.update(0.016);
+    input.keys.set('Digit4', false);
+    for (let i = 0; i < 40; i++) game.update(1 / 60); // the raise animation finishes (real time drives the model)
+    const wm = (game as unknown as { weaponModel: { update(dt: number, p: unknown, q: unknown): void } }).weaponModel;
+    const cam = game.getRenderSystem().camera;
+    for (let i = 0; i < 60; i++) wm.update(1 / 60, cam.position, cam.quaternion);
+    input.keys.set('Mouse0', true);
+    game.update(0.016);
+    input.keys.set('Mouse0', false);
+    expect(game.getRunStats().shotsFired).toBe(1);
+    expect(weapons(game).getCurrentMagazineAmmo()).toBe(0);
+    for (let i = 0; i < 40; i++) game.update(1 / 60);
+    expect(weapons(game).isReloading()).toBe(true);
+  });
+
   it('can die again after a retry', () => {
     health(game).takeDamage(1000);
     game.update(0.016);

@@ -2,6 +2,24 @@ import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { Pool, RingBuffer } from '../../../src/effects/Pool';
 import { FxSystem, FX_LIMITS, IMPACT } from '../../../src/effects/FxSystem';
+import { TOON_FX_LIMITS } from '../../../src/effects/ToonFx';
+import { CameraShake, blastTrauma } from '../../../src/effects/CameraShake';
+
+describe('CameraShake', () => {
+  it('scales with distance, decays to rest, and the punch spring returns', () => {
+    expect(blastTrauma(2, 7)).toBeGreaterThan(blastTrauma(15, 7));
+    expect(blastTrauma(40, 7)).toBe(0);
+    const s = new CameraShake();
+    s.add(0.8);
+    s.punch(1.6);
+    let peak = 0;
+    for (let i = 0; i < 30; i++) { s.update(1 / 60); peak = Math.max(peak, Math.abs(s.pitch)); }
+    expect(peak).toBeGreaterThan(0.02);
+    for (let i = 0; i < 240; i++) s.update(1 / 60);
+    expect(s.trauma).toBe(0);
+    expect(Math.abs(s.pitch)).toBeLessThan(1e-3);
+  });
+});
 
 describe('Pool', () => {
   it('preallocates and hands out each item once up to capacity', () => {
@@ -89,6 +107,48 @@ describe('FxSystem pools', () => {
     }
     expect(fx.stats.particles).toBe(0);
     expect(fx.stats.decals).toBe(0); // all faded out
+  });
+
+  it('rocket blasts never allocate past their caps or change the scene graph, and drain to zero', () => {
+    const { scene, fx } = setup();
+    let objects = 0;
+    scene.traverse(() => { objects++; });
+    const batchCapacity = fx.toon.batches.map((b) => b.capacity);
+    for (let i = 0; i < 60; i++) {
+      fx.begin(1 / 60);
+      fx.rocketExplosion(i % 7, 0, -10, 0, 1, 0, true);
+      fx.rocketExplosion(0, 2, -10, 0, 0, 1, true);
+      fx.rocketLaunch(0, 1.5, 0);
+      for (let k = 0; k < 40; k++) fx.toon.trailPuff(0, 1, -k * 0.5);
+      fx.finish(1 / 60);
+      const s = fx.stats;
+      expect(s.particles).toBeLessThanOrEqual(FX_LIMITS.particles);
+      expect(s.puffs).toBeLessThanOrEqual(TOON_FX_LIMITS.puffs);
+      expect(s.trailPuffs).toBeLessThanOrEqual(TOON_FX_LIMITS.trailPuffs);
+      expect(s.chunks).toBeLessThanOrEqual(TOON_FX_LIMITS.chunks);
+      expect(s.rings).toBeLessThanOrEqual(TOON_FX_LIMITS.rings);
+      for (const b of fx.toon.batches) expect(b.used).toBeLessThanOrEqual(b.capacity);
+    }
+    // Saturated, still capped
+    expect(fx.stats.puffs).toBeGreaterThan(TOON_FX_LIMITS.puffs * 0.9);
+    let after = 0;
+    scene.traverse(() => { after++; });
+    expect(after).toBe(objects);
+    expect(fx.toon.batches.map((b) => b.capacity)).toEqual(batchCapacity);
+    for (let i = 0; i < 200; i++) { fx.begin(0.05); fx.finish(0.05); }
+    const s = fx.stats;
+    expect(s.puffs + s.trailPuffs + s.chunks + s.rings + s.particles).toBe(0);
+  });
+
+  it('pools rocket meshes', () => {
+    const { fx } = setup();
+    const rockets = Array.from({ length: FX_LIMITS.rockets + 3 }, () => fx.acquireRocket());
+    expect(rockets.filter(Boolean).length).toBe(FX_LIMITS.rockets);
+    const r = rockets[0]!;
+    expect(r.visible).toBe(true);
+    fx.releaseRocket(r);
+    expect(r.visible).toBe(false);
+    expect(fx.acquireRocket()).toBe(r);
   });
 
   it('acid drop meshes are pooled and capped', () => {

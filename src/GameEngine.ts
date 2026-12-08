@@ -28,6 +28,13 @@ import { PathfindingSystem } from './wallcrawling/PathfindingSystem';
 import { getCreatureKit } from './enemies/CreatureKit';
 import { updateGruntRig, triggerAttack, triggerHit, triggerDeath, isDeathComplete } from './enemies/GruntRig';
 import { prefersReducedMotion } from './hud/HUDStyles';
+import { CameraShake, blastTrauma } from './effects/CameraShake';
+import { ROCKET_LAUNCHER_ID } from './weapons/definitions/RocketLauncher';
+
+/** Seconds after a rocket leaves before the hands start loading the next one. */
+const ROCKET_AUTO_RELOAD_DELAY = 0.4;
+const _shakeQ = new THREE.Quaternion();
+const _shakeE = new THREE.Euler(0, 0, 0, 'YXZ');
 
 /** Length of the death camera beat, in seconds, before the game over screen takes over. */
 export const DEATH_BEAT_SECONDS = 1.0;
@@ -64,8 +71,12 @@ export class GameEngine {
   private levelPhysics: LevelPhysics | null = null;
   private sounds: WeaponSounds | null = null;
   private lastEquippedId: string | null = null;
+  private lastShakeTime = 0;
   private onLadder = false;
   private reloadKeyHeld = false;
+  private readonly shake = new CameraShake();
+  /** runTime of the last rocket launch (the auto-reload waits for the recoil to settle). */
+  private lastRocketTime = -Infinity;
   private enemyAIs: EnemyAI[];
   private lastPlayerPosition: THREE.Vector3;
 
@@ -99,6 +110,11 @@ export class GameEngine {
     this.weaponModel = null;
     this.enemyAIs = [];
     this.lastPlayerPosition = new THREE.Vector3();
+    // Explosions rattle the camera, more the closer they are
+    this.projectileSystem.onExplosion = (e) => {
+      const cam = this.renderSystem.camera;
+      this.shake.add(blastTrauma(cam.position.distanceTo(e.position), e.radius) * (e.rocket ? 1 : 0.5));
+    };
   }
 
   async initialize(canvas: HTMLCanvasElement): Promise<void> {
@@ -116,6 +132,8 @@ export class GameEngine {
         if (kind === 'explosion') this.sounds.explosion(pos);
         else this.sounds.impact(kind, pos);
       };
+      this.projectileSystem.onRocketExplosionSound = (pos) => this.sounds?.rocketExplosion(pos);
+      this.projectileSystem.onRocketLaunched = (pos) => this.sounds?.rocketFlight(pos) ?? null;
     }
     this.hudSystem.initialize();
   }
@@ -237,11 +255,12 @@ export class GameEngine {
       if (!o.visible) { hidden.push(o); o.visible = true; }
       if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; }
     });
-    const fx = this.projectileSystem.fx;
-    for (const batch of [fx.streaks, fx.blobs, fx.smoke, fx.decalBatch]) batch.prewarm();
+    // Every FX batch (sprites, streaks, decals, toon puffs / debris / rings) and the
+    // pooled rocket meshes draw once here, so the first rocket compiles nothing
+    this.projectileSystem.fx.prewarm();
     this.render();
     if (this.weaponModel) {
-      this.weaponModel.prewarm(['pistol', 'machinegun', 'laser-gun'], () => this.render());
+      this.weaponModel.prewarm(['pistol', 'machinegun', 'laser-gun', ROCKET_LAUNCHER_ID], () => this.render());
     }
     for (const o of hidden) o.visible = false;
     for (const o of culled) o.frustumCulled = true;
@@ -411,6 +430,18 @@ export class GameEngine {
         weaponComponent.switchWeapon(2);
         this.updateWeaponModel(weaponComponent);
       }
+      if (this.inputSystem.isKeyPressed('Digit4')) {
+        weaponComponent.switchWeapon(3);
+        this.updateWeaponModel(weaponComponent);
+      }
+      // Mouse wheel: step through the slots (wraps around)
+      const wheel = this.inputSystem.consumeWheel();
+      const slots = weaponComponent.weapons.length;
+      if (wheel !== 0 && slots > 1) {
+        const next = (((weaponComponent.activeWeaponIndex + wheel) % slots) + slots) % slots;
+        weaponComponent.switchWeapon(next);
+        this.updateWeaponModel(weaponComponent);
+      }
       
       // Primary fire (left mouse button)
       if (this.inputSystem.isKeyPressed('Mouse0')) {
@@ -427,8 +458,18 @@ export class GameEngine {
       if (reloadKey && !this.reloadKeyHeld) this.reloadWeapon(weaponComponent);
       this.reloadKeyHeld = reloadKey;
       
+      // Launcher: load the next rocket on its own once the recoil has settled
+      const active = weaponComponent.getActiveWeapon();
+      if (active?.id === ROCKET_LAUNCHER_ID && this.weaponModel && !this.weaponModel.isSwitching() &&
+          this.weaponModel.getCurrentWeaponId() === ROCKET_LAUNCHER_ID &&
+          weaponComponent.getCurrentMagazineAmmo() === 0 && !weaponComponent.isReloading() &&
+          this.runTime - this.lastRocketTime >= ROCKET_AUTO_RELOAD_DELAY) {
+        this.reloadWeapon(weaponComponent);
+      }
+
       // Update weapon component (reload timing); auto-reload on empty starts the animation too
       weaponComponent.update(deltaTime);
+      if (this.weaponModel) this.weaponModel.setLoaded(weaponComponent.getMagazineAmmoFor(this.weaponModel.getCurrentWeaponId()) > 0);
       if (this.weaponModel && weaponComponent.isReloading() && !this.weaponModel.isReloading()) {
         this.weaponModel.reload(weaponComponent.getReloadDuration() * (1 - weaponComponent.getReloadProgress()));
         this.sounds?.reload(weaponComponent.getActiveWeapon()?.id, weaponComponent.getReloadDuration() * (1 - weaponComponent.getReloadProgress()));
@@ -573,6 +614,16 @@ export class GameEngine {
     const yawQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.cameraYaw);
     
     this.renderSystem.camera.quaternion.copy(yawQuat).multiply(pitchQuat);
+    // Shake / recoil punch ride on top of the aim (never written back into it)
+    const now = performance.now() / 1000;
+    const sdt = this.lastShakeTime ? Math.min(0.05, Math.max(0, now - this.lastShakeTime)) : 1 / 60;
+    this.lastShakeTime = now;
+    this.shake.intensity = prefersReducedMotion() ? 0.3 : 1;
+    this.shake.update(sdt);
+    if (this.shake.pitch !== 0 || this.shake.yaw !== 0 || this.shake.roll !== 0) {
+      _shakeE.set(this.shake.pitch, this.shake.yaw, this.shake.roll, 'YXZ');
+      this.renderSystem.camera.quaternion.multiply(_shakeQ.setFromEuler(_shakeE));
+    }
     this.sounds?.updateListener(this.renderSystem.camera);
     
     // Update weapon position to follow camera
@@ -627,6 +678,13 @@ export class GameEngine {
         this.projectileSystem.createMuzzleFlash(firePosition, mode, weaponId);
         this.sounds?.shot(weaponId, mode);
         this.weaponModel.kick(mode === 'secondary' ? 1.4 : weaponId === 'machinegun' ? 0.5 : 1);
+        if (weaponId === ROCKET_LAUNCHER_ID) {
+          this.lastRocketTime = this.runTime;
+          this.weaponModel.setLoaded(false);
+          // Heavy launch: the view punches up and rattles
+          this.shake.punch(this.weaponModel.getCameraKick(), (Math.random() - 0.5) * 0.5);
+          this.shake.add(0.32);
+        }
       } else if (!weaponComponent.isReloading() && weaponComponent.getCurrentMagazineAmmo() === 0) {
         this.sounds?.dryFire();
       }
@@ -932,6 +990,9 @@ export class GameEngine {
     this.onLadder = false;
     this.reloadKeyHeld = false;
     this.lastEquippedId = null;
+    this.lastRocketTime = -Infinity;
+    this.shake.reset();
+    this.inputSystem.consumeWheel();
     // Held keys and buttons from the previous run must not carry over
     this.inputSystem.keys.clear();
     this.inputSystem.keysJustPressed.clear();
