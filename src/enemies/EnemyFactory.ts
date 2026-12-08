@@ -3,6 +3,7 @@
  */
 
 import * as THREE from 'three';
+import { getCreatureKit } from './CreatureKit';
 import { Entity } from '../core/Entity';
 import { EntityManager } from '../core/EntityManager';
 import { HealthComponent } from '../components/HealthComponent';
@@ -57,8 +58,8 @@ export class EnemyFactory {
     
     if (normalizedType === EnemyType.GRUNT) {
       mesh = this.createGruntModel();
-    } else if (normalizedType === EnemyType.SOLDIER) {
-      mesh = this.createSoldierModel();
+    } else if (getCreatureKit(normalizedType)) {
+      mesh = getCreatureKit(normalizedType)!.create(Math.random() * 1000);
     } else if (normalizedType === EnemyType.HEAVY) {
       mesh = this.createHeavyModel();
     } else {

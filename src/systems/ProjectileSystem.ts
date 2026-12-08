@@ -494,6 +494,15 @@ export class ProjectileSystem {
       // Collision radius and height tolerance
       const collisionRadius = 1.0;
       const heightTolerance = 1.0; // Allow hits within 1 unit vertically
+
+      // Gun creatures set how tall they are right now (crouched in cover = low),
+      // so a shot that skims over a crate does not hit the one hiding behind it
+      const hitTop = (enemy as any).hitTop as number | undefined;
+      if (hitTop !== undefined) {
+        const feet = enemy.position.y - 1;
+        if (horizontalDistance < 0.8 && projectile.position.y > feet && projectile.position.y < feet + hitTop) return enemy;
+        continue;
+      }
       
       if (horizontalDistance < collisionRadius && dy < heightTolerance) {
         return enemy;

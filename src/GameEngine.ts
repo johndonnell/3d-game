@@ -25,6 +25,7 @@ import { EnemyAI } from './enemies/EnemyAI';
 import { EnemyFactory } from './enemies/EnemyFactory';
 import { GameState, EntityType } from './types';
 import { PathfindingSystem } from './wallcrawling/PathfindingSystem';
+import { getCreatureKit } from './enemies/CreatureKit';
 import { updateGruntRig, triggerAttack, triggerHit, triggerDeath, isDeathComplete } from './enemies/GruntRig';
 import { prefersReducedMotion } from './hud/HUDStyles';
 
@@ -40,6 +41,7 @@ export interface RunStats {
 
 // Scratch vector for the per-enemy loop (avoids garbage every frame)
 const _dirToPlayer = new THREE.Vector3();
+const _idleInput = { state: 'idle' as const, speed: 0, moveAngle: 0, aimPitch: 0, peekSide: 0 };
 
 export class GameEngine {
   private entityManager: EntityManager;
@@ -678,7 +680,8 @@ export class GameEngine {
         const ph = mvc ? (mvc.isCrouching ? mvc.crouchingHeight : mvc.standingHeight) : 1.8;
         ai.aimTarget = (ai.aimTarget ?? new THREE.Vector3()).copy(this.player.position);
         ai.aimTarget.y += ph * 0.25; // centre is at half height, so +25% = 75% of height
-        const projectile = ai.update(deltaTime, this.player.position);
+        // Dead gunners stop thinking (their death animation still plays below)
+        const projectile = ai.brain && !ai.isAlive() ? null : ai.update(deltaTime, this.player.position);
 
         if (projectile) {
           this.projectileSystem.addEnemyProjectile(projectile);
@@ -748,123 +751,8 @@ export class GameEngine {
 
             // Update the procedural rig animation
             if (mesh.visible) updateGruntRig(mesh, deltaTime, gruntSpeed);
-          } else if (ai.enemyType === 'SOLDIER') {
-            // Floating snake - hover above ground with wave animation
-            const mesh = (ai.entity as any).mesh;
-            if (mesh.animationTime === undefined) {
-              mesh.animationTime = 0;
-            }
-            mesh.animationTime += deltaTime * 2;
-            
-            // Float up and down
-            (ai.entity as any).mesh.position.y = 2.5 + Math.sin(mesh.animationTime * 0.8) * 0.3;
-            
-            // Make snake face the player
-            const directionToPlayer = _dirToPlayer;
-            directionToPlayer.subVectors(this.player.position, ai.entity.position);
-            directionToPlayer.y = 0;
-            
-            if (directionToPlayer.length() > 0) {
-              const angle = Math.atan2(directionToPlayer.x, directionToPlayer.z);
-              (ai.entity as any).mesh.rotation.y = angle;
-            }
-            
-            // Calculate wave at the front of the body (where head attaches)
-            const headAttachZ = -1; // Head attaches at front of body
-            const headWave1 = Math.sin(mesh.animationTime * 1.5 + headAttachZ * 0.02) * 1.5;
-            const headWave2 = Math.sin(mesh.animationTime * 1.0 + headAttachZ * 0.015) * 0.8;
-            const headWaveX = headWave1 + headWave2;
-            const headWaveY = Math.sin(mesh.animationTime * 1.2 + headAttachZ * 0.018) * 0.3;
-            
-            // Cache named parts once (getObjectByName walks the whole model)
-            if (!mesh.userData.parts) {
-              const orbs: THREE.Object3D[] = [];
-              for (let i = 0; i < 50; i++) {
-                const orb = mesh.getObjectByName(`orb${i}`);
-                if (orb) orbs.push(orb);
-              }
-              mesh.userData.parts = {
-                head: mesh.getObjectByName('snakeHead'),
-                eyeLeft: mesh.getObjectByName('eyeLeft'),
-                eyeRight: mesh.getObjectByName('eyeRight'),
-                body: mesh.getObjectByName('snakeBody'),
-                tail: mesh.getObjectByName('snakeTail'),
-                orbs,
-              };
-            }
-            const parts = mesh.userData.parts;
-
-            // Move head to follow the wave at attachment point
-            const head = parts.head;
-            if (head) {
-              head.position.x = headWaveX;
-              head.position.y = headWaveY;
-              head.position.z = headAttachZ;
-            }
-            
-            // Move eyes to follow the head
-            const eyeLeft = parts.eyeLeft;
-            const eyeRight = parts.eyeRight;
-            if (eyeLeft && eyeRight) {
-              eyeLeft.position.x = headWaveX - 0.35;
-              eyeLeft.position.y = headWaveY + 0.25;
-              eyeLeft.position.z = headAttachZ + 0.9;
-              
-              eyeRight.position.x = headWaveX + 0.35;
-              eyeRight.position.y = headWaveY + 0.25;
-              eyeRight.position.z = headAttachZ + 0.9;
-            }
-            
-            // Body wave runs on the GPU: a vertex shader bends the cylinder
-            // (same formula as before, but no per-vertex CPU work or normal rebuild)
-            const body = parts.body as THREE.Mesh | undefined;
-            if (body && body.material) {
-              const mat = body.material as THREE.Material;
-              if (!mat.userData.waveUniform) {
-                const uTime = { value: 0 };
-                mat.userData.waveUniform = uTime;
-                mat.onBeforeCompile = (shader) => {
-                  shader.uniforms.uWaveTime = uTime;
-                  shader.vertexShader = 'uniform float uWaveTime;\n' + shader.vertexShader.replace(
-                    '#include <begin_vertex>',
-                    `#include <begin_vertex>
-                    float wz = transformed.z;
-                    transformed.x += sin(uWaveTime * 1.5 + wz * 0.02) * 1.5 + sin(uWaveTime * 1.0 + wz * 0.015) * 0.8;
-                    transformed.y += sin(uWaveTime * 1.2 + wz * 0.018) * 0.3;`
-                  );
-                };
-                mat.customProgramCacheKey = () => 'snake-wave';
-                mat.needsUpdate = true;
-                body.castShadow = false; // shadow pass would not see the wave
-                body.frustumCulled = false; // bent body can leave its static bounds
-              }
-              mat.userData.waveUniform.value = mesh.animationTime;
-            }
-            
-            // Animate orbs to follow the wave (50 orbs now)
-            parts.orbs.forEach((orb: THREE.Object3D, i: number) => {
-              const zPos = -5 - (i * 10);
-              const wave1 = Math.sin(mesh.animationTime * 1.5 + zPos * 0.02) * 1.5;
-              const wave2 = Math.sin(mesh.animationTime * 1.0 + zPos * 0.015) * 0.8;
-              orb.position.x = wave1 + wave2;
-              const verticalWave = Math.sin(mesh.animationTime * 1.2 + zPos * 0.018) * 0.3;
-              orb.position.y = 0.8 + verticalWave;
-            });
-            
-            // Animate tail to follow the wave
-            const tail = parts.tail;
-            if (tail) {
-              const zPos = -502;
-              const wave1 = Math.sin(mesh.animationTime * 1.5 + zPos * 0.02) * 1.5;
-              const wave2 = Math.sin(mesh.animationTime * 1.0 + zPos * 0.015) * 0.8;
-              tail.position.x = wave1 + wave2;
-              
-              const verticalWave = Math.sin(mesh.animationTime * 1.2 + zPos * 0.018) * 0.3;
-              tail.position.y = verticalWave;
-              
-              // Rotate tail to follow direction
-              tail.rotation.z = (wave1 + wave2) * 0.15;
-            }
+          } else if (getCreatureKit(ai.enemyType)) {
+            this.updateCreatureMesh(ai, deltaTime, projectile !== null);
           } else if (ai.enemyType === 'HEAVY') {
             // Large bug stays on ground
             (ai.entity as any).mesh.position.y = 0;
@@ -887,7 +775,15 @@ export class GameEngine {
         // Handle dead enemies with death animation
         if (!ai.isAlive()) {
           const mesh = (ai.entity as any).mesh;
-          if (ai.enemyType === 'GRUNT' && mesh) {
+          const kit = getCreatureKit(ai.enemyType);
+          if (kit && mesh) {
+            if (!mesh._deathTriggered) {
+              kit.death(mesh);
+              mesh._deathTriggered = true;
+              ai.brain?.dispose();
+            }
+            if (kit.deathComplete(mesh)) this.destroyEnemy(ai.entity);
+          } else if (ai.enemyType === 'GRUNT' && mesh) {
             // Check if death animation started
             if (!mesh._deathTriggered) {
               triggerDeath(mesh);
@@ -905,6 +801,46 @@ export class GameEngine {
     }
 
 
+
+  /** Pose, place and animate a gun creature (naga, lizard) from its cover brain. */
+  private updateCreatureMesh(ai: EnemyAI, deltaTime: number, fired: boolean): void {
+    const kit = getCreatureKit(ai.enemyType)!;
+    const mesh = (ai.entity as any).mesh as THREE.Group & Record<string, any>;
+    const brain = ai.brain;
+    // Feet on the floor: entities stand with their centre at y = 1
+    mesh.position.set(ai.entity.position.x, ai.entity.position.y - 1, ai.entity.position.z);
+    if (brain) {
+      mesh.rotation.y = brain.facingYaw;
+      if (!brain.muzzle) brain.muzzle = kit.muzzle(mesh);
+    }
+    if (fired) kit.fire(mesh);
+    // Hit box height follows the pose: low in cover, full height otherwise
+    (ai.entity as any).hitTop = brain && brain.input.state === 'cover' ? 1.15 : 2.0;
+
+    const health = ai.entity.getComponent<HealthComponent>('HealthComponent');
+    const hp = health ? health.health : 0;
+    if (mesh._lastHealth !== undefined && hp < mesh._lastHealth && hp > 0) kit.hit(mesh);
+    mesh._lastHealth = hp;
+
+    // Same distance rules as the bugs: skip far ones, ink lines only up close
+    const dx = this.player!.position.x - mesh.position.x;
+    const dz = this.player!.position.z - mesh.position.z;
+    const dist = Math.sqrt(dx * dx + dz * dz);
+    mesh.visible = dist < 70;
+    if (!mesh.userData.outlines) {
+      const outlines: THREE.Object3D[] = [];
+      mesh.traverse((o: THREE.Object3D) => { if (o.userData.isOutline) outlines.push(o); });
+      mesh.userData.outlines = outlines;
+      mesh.userData.outlinesOn = true;
+    }
+    const wantOutlines = dist < 30;
+    if (wantOutlines !== mesh.userData.outlinesOn) {
+      for (const o of mesh.userData.outlines) o.visible = wantOutlines;
+      mesh.userData.outlinesOn = wantOutlines;
+    }
+    if (mesh.visible && brain) kit.update(mesh, deltaTime, brain.input);
+    else if (mesh.visible) kit.update(mesh, deltaTime, _idleInput);
+  }
 
   render(): void {
     this.renderSystem.render();
