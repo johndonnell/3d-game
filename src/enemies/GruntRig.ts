@@ -12,6 +12,7 @@
  */
 
 import * as THREE from 'three';
+import { skinGrunt } from './GruntSkin';
 
 export interface GruntAnimState {
   time: number;
@@ -476,6 +477,9 @@ export function createGruntModel(instanceSeed?: number): THREE.Group {
   
   // Apply scale to reach target size (~1.0m tall, ~1.8m long)
   gruntGroup.scale.setScalar(GRUNT_SCALE);
+
+  // ~56 part meshes -> 4 skinned draws (shell, ink, glow, dim glow)
+  skinGrunt(gruntGroup, getChitinTexture());
   
   return gruntGroup;
 }

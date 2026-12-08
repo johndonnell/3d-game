@@ -27,6 +27,9 @@ import { GameState, EntityType } from './types';
 import { PathfindingSystem } from './wallcrawling/PathfindingSystem';
 import { updateGruntRig, triggerAttack, triggerHit, triggerDeath, isDeathComplete } from './enemies/GruntRig';
 
+// Scratch vector for the per-enemy loop (avoids garbage every frame)
+const _dirToPlayer = new THREE.Vector3();
+
 export class GameEngine {
   private entityManager: EntityManager;
   private physicsSystem: PhysicsSystem;
@@ -189,11 +192,41 @@ export class GameEngine {
     }
   }
 
+  /**
+   * Compile every shader and draw every gun once while the title screen is up.
+   * Without this the first shot, first enemy spit and first weapon switch each
+   * stall for 25-250 ms while the GPU driver compiles a new program.
+   */
+  prewarm(): void {
+    const rs = this.renderSystem;
+    const renderer = rs.renderer;
+    if (!renderer) return;
+    // Temporarily show pooled / culled things (spit drops, far bugs, shells) and
+    // turn off frustum culling, so one real frame draws everything once: that
+    // compiles every shader for the real render target and uploads every
+    // texture (including each bug's bone texture) before play starts.
+    const hidden: THREE.Object3D[] = [];
+    const culled: THREE.Object3D[] = [];
+    rs.scene.traverse((o) => {
+      if (!o.visible) { hidden.push(o); o.visible = true; }
+      if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; }
+    });
+    const fx = this.projectileSystem.fx;
+    for (const batch of [fx.streaks, fx.blobs, fx.smoke, fx.decalBatch]) batch.prewarm();
+    this.render();
+    if (this.weaponModel) {
+      this.weaponModel.prewarm(['pistol', 'machinegun', 'laser-gun'], () => this.render());
+    }
+    for (const o of hidden) o.visible = false;
+    for (const o of culled) o.frustumCulled = true;
+    this.render();
+  }
+
   start(): void {
     this.sounds?.resume(); // start() runs from the player's click, so audio may start
     this.gameState = GameState.PLAYING;
     this.lastTime = performance.now();
-    this.gameLoop();
+    this.animationFrameId = requestAnimationFrame(this.gameLoop);
   }
 
   stop(): void {
@@ -203,9 +236,12 @@ export class GameEngine {
     }
   }
 
-  private gameLoop = (): void => {
-    const currentTime = performance.now();
-    const deltaTime = (currentTime - this.lastTime) / 1000; // Convert to seconds
+  private gameLoop = (frameTime?: number): void => {
+    // Use the browser's frame timestamp (steadier than reading the clock here)
+    const currentTime = frameTime ?? performance.now();
+    // Clamp: after a tab switch or a long stall, step at most 1/15 s so
+    // nothing tunnels through walls or teleports
+    const deltaTime = Math.min(1 / 15, Math.max(0, (currentTime - this.lastTime) / 1000));
     this.lastTime = currentTime;
 
     this.update(deltaTime);
@@ -635,7 +671,7 @@ export class GameEngine {
             (ai.entity as any).mesh.position.y = 0;
             
             // Make grunt face the player
-            const directionToPlayer = new THREE.Vector3();
+            const directionToPlayer = _dirToPlayer;
             directionToPlayer.subVectors(this.player.position, ai.entity.position);
             directionToPlayer.y = 0; // Keep rotation on horizontal plane
             
@@ -653,7 +689,7 @@ export class GameEngine {
               const dz = ai.entity.position.z - mesh._lastPosition.z;
               gruntSpeed = Math.sqrt(dx * dx + dz * dz) / deltaTime;
             }
-            mesh._lastPosition = ai.entity.position.clone();
+            (mesh._lastPosition ??= new THREE.Vector3()).copy(ai.entity.position);
             
             // Track health for hit detection
             const health = ai.entity.getComponent<HealthComponent>('HealthComponent');
@@ -693,7 +729,7 @@ export class GameEngine {
             (ai.entity as any).mesh.position.y = 2.5 + Math.sin(mesh.animationTime * 0.8) * 0.3;
             
             // Make snake face the player
-            const directionToPlayer = new THREE.Vector3();
+            const directionToPlayer = _dirToPlayer;
             directionToPlayer.subVectors(this.player.position, ai.entity.position);
             directionToPlayer.y = 0;
             
@@ -803,7 +839,7 @@ export class GameEngine {
             (ai.entity as any).mesh.position.y = 0;
             
             // Make heavy face the player
-            const directionToPlayer = new THREE.Vector3();
+            const directionToPlayer = _dirToPlayer;
             directionToPlayer.subVectors(this.player.position, ai.entity.position);
             directionToPlayer.y = 0;
             

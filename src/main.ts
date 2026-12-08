@@ -59,8 +59,9 @@ window.addEventListener('DOMContentLoaded', async () => {
     (window as unknown as { __game: GameEngine }).__game = game;
   }
 
-  // Draw the level once so it shows, blurred, behind the title screen
-  game.render();
+  // Compile all shaders and build all guns now, so play never stalls on them.
+  // This also draws the level, which shows blurred behind the title screen.
+  game.prewarm();
   titleScreen?.classList.add('ready');
 
   console.log('Game initialized. Click to start and lock pointer...');

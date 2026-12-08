@@ -62,6 +62,7 @@ function toToonMaterial(src: THREE.Material): THREE.Material {
     polygonOffsetFactor: src.polygonOffsetFactor,
     polygonOffsetUnits: src.polygonOffsetUnits,
     visible: src.visible,
+    vertexColors: src.vertexColors,
     gradientMap: getToonGradient(),
   });
   toon.name = src.name;
@@ -73,13 +74,19 @@ function toToonMaterial(src: THREE.Material): THREE.Material {
 
 function createOutlineMesh(mesh: THREE.Mesh, thickness: number): THREE.Mesh {
   const material = new THREE.MeshBasicMaterial({ color: OUTLINE_COLOR, side: THREE.BackSide });
+  // Thickness is a uniform, so every outline shares ONE shader program. (Baking the
+  // number into the source made a new program per size, and each new size seen
+  // mid-game, e.g. a pickup dropping, stalled a frame while it compiled.)
+  const uThickness = { value: thickness };
+  material.userData.outlineThickness = uThickness;
   material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace(
+    shader.uniforms.uOutlineThickness = uThickness;
+    shader.vertexShader = 'uniform float uOutlineThickness;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>',
-      `#include <begin_vertex>\n transformed += normalize(normal) * ${thickness.toFixed(5)};`
+      '#include <begin_vertex>\n transformed += normalize(normal) * uOutlineThickness;'
     );
   };
-  material.customProgramCacheKey = () => `outline-${thickness.toFixed(5)}`;
+  material.customProgramCacheKey = () => 'toon-outline';
   const outline = new THREE.Mesh(getOutlineGeometry(mesh.geometry), material);
   outline.userData.isOutline = true;
   outline.castShadow = false;
@@ -116,7 +123,7 @@ export function applyToonStyle(root: THREE.Object3D): void {
     }
     // Small parts (legs, eyes, antennae) add many shadow draw calls for little visual gain
     mesh.geometry.computeBoundingSphere();
-    mesh.castShadow = (mesh.geometry.boundingSphere?.radius ?? 1) > 0.35;
+    mesh.castShadow = !mesh.userData.noShadow && (mesh.geometry.boundingSphere?.radius ?? 1) > 0.35;
     mesh.receiveShadow = true;
 
     const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;

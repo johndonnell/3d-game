@@ -131,6 +131,28 @@ export class WeaponModel {
     return rig;
   }
 
+  /**
+   * Build every gun and draw each once while the title screen is up, so the
+   * first weapon switch does not stall on mesh building or shader compiles.
+   */
+  prewarm(ids: readonly string[], drawFrame: () => void): void {
+    const original = this.currentWeaponId;
+    for (const id of ids) {
+      if (id === original) continue;
+      this.vm.scene.remove(this.rig.root);
+      this.rig = this.attach(id);
+      // show the muzzle flash and a shell so their shaders compile too
+      this.flash = 1;
+      this.shells[0].mesh.visible = true;
+      drawFrame();
+    }
+    this.vm.scene.remove(this.rig.root);
+    this.rig = this.attach(original);
+    this.flash = 0;
+    this.shells[0].mesh.visible = false;
+    drawFrame();
+  }
+
   /** Scene, camera and composer pass for RenderSystem.setViewModel(). */
   getScene(): THREE.Scene { return this.vm.scene; }
   getCamera(): THREE.PerspectiveCamera { return this.vm.camera; }

@@ -77,6 +77,17 @@ abstract class Batch {
     this.geometry.instanceCount = this.count;
     this.mesh.visible = this.count > 0;
   }
+
+  /**
+   * Draw one zero-size instance so the GPU buffers and pipeline are set up
+   * during loading, not on the first shot (which stalled ~50 ms per batch).
+   * The next end() puts the batch back to normal.
+   */
+  prewarm(): void {
+    for (const a of this.attrs) { a.clearUpdateRanges(); a.needsUpdate = true; }
+    this.geometry.instanceCount = 1;
+    this.mesh.visible = true;
+  }
 }
 
 function baseMaterial(vertex: string, fragment: string, map: THREE.Texture, blending: THREE.Blending, extra: Record<string, THREE.IUniform> = {}): THREE.ShaderMaterial {
