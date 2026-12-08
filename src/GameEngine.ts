@@ -26,6 +26,17 @@ import { EnemyFactory } from './enemies/EnemyFactory';
 import { GameState, EntityType } from './types';
 import { PathfindingSystem } from './wallcrawling/PathfindingSystem';
 import { updateGruntRig, triggerAttack, triggerHit, triggerDeath, isDeathComplete } from './enemies/GruntRig';
+import { prefersReducedMotion } from './hud/HUDStyles';
+
+/** Length of the death camera beat, in seconds, before the game over screen takes over. */
+export const DEATH_BEAT_SECONDS = 1.0;
+
+/** What the game over screen reports about the run that just ended. */
+export interface RunStats {
+  kills: number;
+  timeSeconds: number;
+  shotsFired: number;
+}
 
 // Scratch vector for the per-enemy loop (avoids garbage every frame)
 const _dirToPlayer = new THREE.Vector3();
@@ -55,6 +66,16 @@ export class GameEngine {
   private reloadKeyHeld = false;
   private enemyAIs: EnemyAI[];
   private lastPlayerPosition: THREE.Vector3;
+
+  // ---- Run state (game over / retry) ----
+  /** Called once when the player dies. The UI shows the game over screen from here. */
+  onGameOver: ((stats: RunStats) => void) | null = null;
+  private runTime = 0;
+  private shotsFired = 0;
+  private deathTime = 0;
+  private deathCamPos = new THREE.Vector3();
+  private deathCamDrop = 0;
+  private deathRollSign = 1;
 
   constructor() {
     this.entityManager = new EntityManager();
@@ -154,9 +175,11 @@ export class GameEngine {
     const level = this.levelManager.getCurrentLevel();
     if (!level) return;
 
-    // Initialize pathfinding system
-    this.pathfindingSystem = new PathfindingSystem(this.renderSystem.scene);
-    this.pathfindingSystem.buildSurfaceGraph();
+    // Initialize pathfinding system (the level is static, so a retry reuses the graph)
+    if (!this.pathfindingSystem) {
+      this.pathfindingSystem = new PathfindingSystem(this.renderSystem.scene);
+      this.pathfindingSystem.buildSurfaceGraph();
+    }
 
     // Store player reference in scene for pathfinding
     this.renderSystem.scene.userData.player = this.player;
@@ -226,7 +249,8 @@ export class GameEngine {
     this.sounds?.resume(); // start() runs from the player's click, so audio may start
     this.gameState = GameState.PLAYING;
     this.lastTime = performance.now();
-    this.animationFrameId = requestAnimationFrame(this.gameLoop);
+    // start() runs again after "main menu": never schedule a second loop
+    if (this.animationFrameId === null) this.animationFrameId = requestAnimationFrame(this.gameLoop);
   }
 
   stop(): void {
@@ -251,7 +275,12 @@ export class GameEngine {
   };
 
   update(deltaTime: number): void {
+    if (this.gameState === GameState.GAME_OVER) {
+      this.updateDeathBeat(deltaTime);
+      return;
+    }
     if (this.gameState !== GameState.PLAYING) return;
+    this.runTime += deltaTime;
 
     // Update input (clears just-pressed keys)
     this.inputSystem.update();
@@ -582,6 +611,7 @@ export class GameEngine {
         : weaponComponent.fireSecondary(firePosition, direction, this.player.id);
 
       if (projectiles) {
+        this.shotsFired++;
         // Add projectiles to projectile system
         for (const projectile of projectiles) {
           this.projectileSystem.addPlayerProjectile(projectile, mode, weaponId);
@@ -880,13 +910,141 @@ export class GameEngine {
   }
 
   private checkGameOver(): void {
+    if (!this.player || this.gameState !== GameState.PLAYING) return;
+
+    const health = this.player.getComponent<HealthComponent>('HealthComponent');
+    if (health && health.isDead()) this.onPlayerDeath();
+  }
+
+  // ------------------------------------------------------------------ game over / retry
+
+  /** Freeze the world, release the mouse and tell the UI. The camera beat runs in updateDeathBeat. */
+  private onPlayerDeath(): void {
+    this.gameState = GameState.GAME_OVER;
+    this.deathTime = 0;
+    const cam = this.renderSystem.camera;
+    this.deathCamPos.copy(cam.position);
+    const mv = this.player?.getComponent<MovementComponent>('MovementComponent');
+    const h = mv ? (mv.isCrouching ? mv.crouchingHeight : mv.standingHeight) : 1.8;
+    const floorY = (this.player?.position.y ?? 0) - h / 2;
+    this.deathCamDrop = Math.max(0, Math.min(1.1, cam.position.y - floorY - 0.3));
+    this.deathRollSign = Math.random() < 0.5 ? -1 : 1;
+    if (typeof document !== 'undefined' && document.pointerLockElement) document.exitPointerLock();
+    this.onGameOver?.(this.getRunStats());
+  }
+
+  /** Death beat: the camera falls and rolls over while everything else stays frozen. */
+  private updateDeathBeat(deltaTime: number): void {
     if (!this.player) return;
-    
-    const health = this.player.getComponent<HealthComponent>('health');
-    if (health && health.health <= 0) {
-      this.gameState = GameState.GAME_OVER;
-      console.log('Game Over!');
+    this.deathTime += deltaTime;
+    const t = Math.min(1, this.deathTime / DEATH_BEAT_SECONDS);
+    const ease = 1 - Math.pow(1 - t, 3);
+    const cam = this.renderSystem.camera;
+    cam.position.copy(this.deathCamPos);
+    cam.position.y -= this.deathCamDrop * ease;
+    const roll = prefersReducedMotion() ? 0 : 0.7 * ease * this.deathRollSign;
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.cameraYaw);
+    q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.cameraPitch + 0.3 * ease));
+    q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), roll));
+    cam.quaternion.copy(q);
+    this.weaponModel?.updatePosition(cam.position, cam.quaternion);
+  }
+
+  getRunStats(): RunStats {
+    return { kills: this.hudSystem.getKills(), timeSeconds: this.runTime, shotsFired: this.shotsFired };
+  }
+
+  /** Start a clean run immediately (RETRY). */
+  restartRun(): void {
+    this.resetRun();
+    this.gameState = GameState.PLAYING;
+    this.lastTime = performance.now();
+    if (this.animationFrameId === null) this.animationFrameId = requestAnimationFrame(this.gameLoop);
+  }
+
+  /** Reset the world and wait on the title screen (MAIN MENU). */
+  returnToMenu(): void {
+    this.resetRun();
+    this.gameState = GameState.MENU;
+  }
+
+  /**
+   * Put the world back to how it was at the first frame of a fresh run: player at the
+   * spawn with full health and the starting loadout, every enemy respawned from the
+   * level data, and no projectiles, effects or drops left over. Reuses the level, the
+   * player entity and the view model, so nothing is rebuilt or leaked.
+   */
+  resetRun(): void {
+    this.projectileSystem.clear();
+    this.dropSystem.clear();
+    this.clearEnemies();
+    // Anything else that is not the player (stray projectile entities)
+    for (const e of this.entityManager.getAllEntities()) {
+      if (e !== this.player) this.entityManager.destroyEntity(e.id);
     }
+
+    this.runTime = 0;
+    this.shotsFired = 0;
+    this.deathTime = 0;
+    this.cameraYaw = 0;
+    this.cameraPitch = 0;
+    this.onLadder = false;
+    this.reloadKeyHeld = false;
+    this.lastEquippedId = null;
+    // Held keys and buttons from the previous run must not carry over
+    this.inputSystem.keys.clear();
+    this.inputSystem.keysJustPressed.clear();
+    this.inputSystem.resetMouseDelta();
+    this.hudSystem.reset();
+
+    const level = this.levelManager.getCurrentLevel();
+    if (this.player && level && level.spawnPoints.length > 0) {
+      const spawn = level.spawnPoints[0];
+      const health = this.player.getComponent<HealthComponent>('HealthComponent');
+      if (health) {
+        health.health = health.maxHealth;
+        health.armor = health.maxArmor;
+      }
+      const mv = this.player.getComponent<MovementComponent>('MovementComponent');
+      if (mv) {
+        mv.velocity.set(0, 0, 0);
+        mv.acceleration.set(0, 0, 0);
+        mv.isGrounded = false;
+        mv.crouch(false);
+        mv.run(false);
+      }
+      const loadout = WeaponFactory.createStartingLoadout();
+      const weapons = new WeaponComponent(loadout.weapons, loadout.ammunition);
+      this.player.addComponent(weapons);
+      this.player.position.copy(spawn.position);
+      this.player.rotation.copy(spawn.rotation);
+      this.levelPhysics = new LevelPhysics(level); // also puts the lifts back at the start
+      if (this.weaponModel) {
+        this.weaponModel.cancelReload();
+        const first = weapons.getActiveWeapon();
+        if (first) this.weaponModel.switchWeapon(first.id, this.renderSystem.scene);
+      }
+      this.spawnEnemies();
+      this.updateCamera();
+    }
+  }
+
+  /** Remove every enemy mesh and entity, keeping the shared AI list object (enemies point at it). */
+  private clearEnemies(): void {
+    const all = new Set<Entity>(this.enemyAIs.map((ai) => ai.entity));
+    for (const e of this.entityManager.getEntitiesByType(EntityType.ENEMY)) all.add(e);
+    for (const enemy of all) {
+      const mesh = (enemy as any).mesh as THREE.Object3D | undefined;
+      if (mesh) {
+        this.renderSystem.removeFromScene(mesh);
+        // Skinned grunts own a bone texture each; free it
+        mesh.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) (o as THREE.SkinnedMesh).skeleton.dispose(); });
+      }
+      enemy.active = false;
+      this.entityManager.destroyEntity(enemy.id);
+    }
+    this.enemyAIs.length = 0;
+    this.pathfindingSystem?.clearQueue();
   }
 
   getPlayer(): Entity | null {
