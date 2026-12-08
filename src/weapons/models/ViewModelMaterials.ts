@@ -81,7 +81,7 @@ export function createVMMaterial(o: VMMaterialOptions): THREE.MeshToonMaterial {
 let outlineMaterial: THREE.MeshBasicMaterial | null = null;
 const OUTLINE_WIDTH = 0.0011; // metres in camera space: ~2px at arm's length
 
-function getOutlineMaterial(): THREE.MeshBasicMaterial {
+export function getOutlineMaterial(): THREE.MeshBasicMaterial {
   if (outlineMaterial) return outlineMaterial;
   const m = new THREE.MeshBasicMaterial({ color: OUTLINE_COLOR, side: THREE.BackSide });
   m.onBeforeCompile = (shader) => {

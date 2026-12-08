@@ -11,7 +11,8 @@ import * as THREE from 'three';
 import { buildPart, pc, profile, rbox, cylZ, latheZ, P2 } from './WeaponGeometry';
 import { createVMMaterial } from './ViewModelMaterials';
 import { getMetalTexture, getPolymerTexture, getStippleTexture, getDecalTexture, getEnergyTexture } from './WeaponTextures';
-import { buildHand } from './Hands';
+import { boxCollider } from './Hands';
+import { solveHands, spreadBase } from './GripSolver';
 import { GunRig, markRest } from './GunRig';
 
 let M: Record<string, THREE.MeshToonMaterial> | null = null;
@@ -64,6 +65,9 @@ export class LaserGunModel {
       pc(rbox(0.026, 0.005, 0.07, 0.002), m.frame, [0, 0.058, -0.075]),
       pc(rbox(0.026, 0.014, 0.005, 0.002), m.shell, [0, 0.064, -0.039]),
       pc(rbox(0.026, 0.014, 0.005, 0.002), m.shell, [0, 0.064, -0.111]),
+      // Vertical foregrip for the support hand, with a frame cap
+      pc(profile([[0.158, -0.006], [0.122, -0.006], [0.12, -0.03], [0.122, -0.08], [0.126, -0.086], [0.153, -0.086], [0.157, -0.08], [0.159, -0.03]], 0.028, 0.004), m.grip),
+      pc(profile([[0.16, -0.083], [0.12, -0.083], [0.121, -0.092], [0.159, -0.092]], 0.03, 0.003), m.frame),
     ], true, 'body');
     root.add(body);
 
@@ -103,41 +107,40 @@ export class LaserGunModel {
       pc(cylZ(0.0095, 0.0095, 0.006, 16), m.frame, [0, 0, 0.029]),
       pc(cylZ(0.0095, 0.0095, 0.006, 16), m.frame, [0, 0, -0.023]),
       pc(cylZ(0.0102, 0.0102, 0.005, 16), m.shell, [0, 0, 0.0025]),
+      // Eight grip ridges on the rear cap: the 45-degree lock twist ends on an identical look
+      ...Array.from({ length: 8 }, (_, i) => {
+        const a = (i / 8) * Math.PI * 2;
+        return pc(rbox(0.0026, 0.0026, 0.006, 0.0008), m.orange, [Math.cos(a) * 0.0097, Math.sin(a) * 0.0097, 0.026], [0, 0, a]);
+      }),
     ], true, 'cell-caps'));
     mag.add(buildPart([pc(cylZ(0.0082, 0.0082, 0.046, 16), m.cell, [0, 0, 0.023])], false, 'cell-core'));
     root.add(mag);
     markRest(mag);
 
     // ---- Hands ----
-    const rf = new THREE.Object3D();
-    rf.position.set(0, -0.004, 0.024);
-    rf.rotation.x = -0.22;
-    rf.updateMatrix();
-    const rInv = rf.matrix.clone().invert();
-    const right = buildHand({
-      side: 1, gripR: 0.0165, gripD: 0.02,
-      fingerYs: [-0.036, -0.055, -0.074], trigger: v3(0, -0.03, -0.03).applyMatrix4(rInv), thumbY: -0.006,
-      wrist: v3(0.03, -0.075, 0.03), elbow: v3(0.12, -0.26, 0.36),
+    const rake = 0.17;
+    const up = v3(0, Math.cos(rake), -Math.sin(rake));
+    const grip = boxCollider(v3(0, -0.058, 0.026), v3(0.016, 0.048, 0.02), new THREE.Euler(-rake, 0, 0), 0.008);
+    const shellCol = boxCollider(v3(0, 0.028, -0.06), v3(0.021, 0.028, 0.152), undefined, 0.006);
+    const underCol = boxCollider(v3(0, -0.004, -0.05), v3(0.017, 0.009, 0.12), undefined, 0.003);
+    const guard = boxCollider(v3(0, -0.043, -0.026), v3(0.006, 0.004, 0.02), undefined, 0.002);
+    const foregrip = boxCollider(v3(0, -0.046, -0.14), v3(0.014, 0.041, 0.019), undefined, 0.007);
+    const cellCols = [boxCollider(v3(0, 0.068, -0.075), v3(0.0102, 0.0102, 0.03), undefined, 0.0095)];
+    const hands = solveHands({
+      right: {
+        x: up.clone().negate(), y: v3(1, 0, 0.1), palm: v3(0.024, -0.05, 0.049), cols: [grip, shellCol, underCol, guard],
+        trigger: v3(0, -0.025, -0.0336), pulled: v3(0, -0.0253, -0.0285), thumb: v3(-0.0228, 0.004, 0.008),
+        base: spreadBase(),
+      },
+      left: {
+        x: v3(0, 1, -0.12), y: v3(-1, 0, 0.4), palm: v3(-0.016, -0.05, -0.132), cols: [foregrip, underCol, shellCol],
+        base: spreadBase(),
+      },
+      mag: { x: v3(0.3, 0, 1), y: v3(-0.25, 1, 0), palm: v3(-0.026, 0.079, -0.072), cols: cellCols, base: spreadBase() },
+      rack: { x: v3(0.3, 0, 1), y: v3(-0.25, 1, 0), palm: v3(-0.026, 0.079, -0.072), cols: cellCols, base: spreadBase() },
+      magObj: mag, rackObj: mag,
     });
-    right.position.copy(rf.position);
-    right.rotation.copy(rf.rotation);
-    root.add(right);
-
-    const lf = new THREE.Object3D();
-    lf.position.set(0, 0.012, -0.13);
-    lf.rotation.set(-Math.PI / 2, 0, -0.3);
-    lf.updateMatrix();
-    const lInv = lf.matrix.clone().invert();
-    const leftHand = new THREE.Group();
-    leftHand.add(buildHand({
-      side: -1, gripR: 0.024, gripD: 0.026,
-      fingerYs: [0.0, 0.019, 0.038, 0.057], thumbY: 0.014,
-      wrist: v3(-0.05, -0.04, -0.09).applyMatrix4(lInv), elbow: v3(-0.2, -0.27, 0.2).applyMatrix4(lInv),
-    }));
-    leftHand.position.copy(lf.position);
-    leftHand.rotation.copy(lf.rotation);
-    root.add(leftHand);
-    markRest(leftHand);
+    root.add(hands.rightHand.root, hands.leftHand.root);
 
     const muzzle = new THREE.Object3D();
     muzzle.position.set(0, AXIS_Y, -0.31);
@@ -158,14 +161,15 @@ export class LaserGunModel {
 
     return {
       id: 'laser-gun', root,
-      hipPos: v3(0.09, -0.108, -0.27), hipRot: new THREE.Euler(0.02, 0.055, 0.0, 'YXZ'),
-      reloadRot: new THREE.Euler(0.15, 0.05, 0.25, 'YXZ'), reloadPos: v3(-0.01, 0.03, 0.0),
+      hipPos: v3(0.09, -0.108, -0.27), hipRot: new THREE.Euler(0.02, 0.055, -0.12, 'YXZ'),
+      reloadRot: new THREE.Euler(-0.05, 0.12, 0.5, 'YXZ'), reloadPos: v3(0.0, -0.035, 0.0),
       muzzle, eject: null,
       cycler: null, cycleTravel: 0, cycleTime: 0.1,
       trigger, hammer: null, dustCover: null,
-      mag, magOut: v3(0.04, 0.07, 0.03), magOutRot: new THREE.Euler(0.4, 0.3, -1.1),
-      rack: null, rackTravel: 0,
-      leftHand, leftHandOnMag: v3(0, 0.056, 0.055), handReach: 0.3,
+      mag, magOut: v3(0, 0.035, 0.0), magOutRot: new THREE.Euler(0, 0, 0),
+      magStow: v3(-0.1, 0.0, 0.07), magStowRot: new THREE.Euler(0.3, 0.6, 0.5),
+      rack: mag, rackAxis: v3(0, 0, 0), rackRot: new THREE.Euler(0, 0, -Math.PI / 4), rackHeld: true, boltLock: false,
+      ...hands,
       recoil: { back: 0.02, climb: 0.09, roll: 0.02 },
       flash: { color: new THREE.Color(0.55, 0.95, 1.0), scale: 0.09, light: 3, laser: true },
       tick,

@@ -10,7 +10,8 @@ import * as THREE from 'three';
 import { buildPart, pc, profile, rbox, cylZ, latheZ, sweepZ, P2, Piece } from './WeaponGeometry';
 import { createVMMaterial } from './ViewModelMaterials';
 import { getMetalTexture, getPolymerTexture, getStippleTexture, getDecalTexture } from './WeaponTextures';
-import { buildHand } from './Hands';
+import { boxCollider } from './Hands';
+import { solveHands, spreadBase } from './GripSolver';
 import { GunRig, markRest } from './GunRig';
 
 let M: Record<string, THREE.Material> | null = null;
@@ -161,36 +162,47 @@ export class MachineGunModel {
     root.add(mag);
     markRest(mag);
 
-    // ---- Hands ----
-    const rf = new THREE.Object3D();
-    rf.position.set(0, -0.004, 0.024);
-    rf.rotation.x = -0.24;
-    rf.updateMatrix();
-    const rInv = rf.matrix.clone().invert();
-    const right = buildHand({
-      side: 1, gripR: 0.0165, gripD: 0.02,
-      fingerYs: [-0.04, -0.059, -0.078], trigger: v3(0, -0.028, -0.022).applyMatrix4(rInv), thumbY: -0.01,
-      wrist: v3(0.03, -0.08, 0.03), elbow: v3(0.12, -0.26, 0.36),
-    });
-    right.position.copy(rf.position);
-    right.rotation.copy(rf.rotation);
-    root.add(right);
+    // ---- Bolt catch (left side above the mag well; pressed in to drop the bolt) ----
+    const boltCatch = buildPart([
+      pc(rbox(0.003, 0.012, 0.014, 0.001), m.dark),
+      ...[0, 1, 2].map((i) => pc(rbox(0.0012, 0.0015, 0.012, 0.0004), m.metal, [-0.0018, -0.004 + i * 0.004, 0])),
+    ], true, 'bolt-catch');
+    boltCatch.position.set(-0.0168, -0.012, -0.036);
+    root.add(boltCatch);
+    markRest(boltCatch);
 
-    const lf = new THREE.Object3D();
-    lf.position.set(0, BORE_Y, -0.215);
-    lf.rotation.set(-Math.PI / 2, 0, -0.35);
-    lf.updateMatrix();
-    const lInv = lf.matrix.clone().invert();
-    const leftHand = new THREE.Group();
-    leftHand.add(buildHand({
-      side: -1, gripR: 0.025, gripD: 0.025,
-      fingerYs: [0.0, 0.019, 0.038, 0.057], thumbY: 0.012,
-      wrist: v3(-0.05, -0.045, -0.17).applyMatrix4(lInv), elbow: v3(-0.2, -0.27, 0.14).applyMatrix4(lInv),
-    }));
-    leftHand.position.copy(lf.position);
-    leftHand.rotation.copy(lf.rotation);
-    root.add(leftHand);
-    markRest(leftHand);
+    // ---- Hands ----
+    const rake = 0.25;
+    const up = v3(0, Math.cos(rake), -Math.sin(rake));
+    const grip = boxCollider(v3(0, -0.066, 0.026), v3(0.0155, 0.046, 0.019), new THREE.Euler(-rake, 0, 0), 0.008);
+    const receiver = boxCollider(v3(0, 0.012, -0.03), v3(0.017, 0.026, 0.106), undefined, 0.003);
+    const well = boxCollider(v3(0, -0.035, -0.075), v3(0.015, 0.028, 0.032), undefined, 0.003);
+    const guard = boxCollider(v3(0, -0.041, -0.019), v3(0.006, 0.0035, 0.017), undefined, 0.002);
+    const handguard = boxCollider(v3(0, BORE_Y, -0.27), v3(0.0245, 0.0245, 0.135), undefined, 0.012);
+    // Magazine (seated): straight top, curved lower half, baseplate
+    const magCols = [
+      boxCollider(v3(0, -0.075, -0.075), v3(0.011, 0.05, 0.03), undefined, 0.003),
+      boxCollider(v3(0, -0.13, -0.091), v3(0.011, 0.035, 0.027), new THREE.Euler(0.22, 0, 0), 0.003),
+      boxCollider(v3(0, -0.172, -0.097), v3(0.013, 0.006, 0.026), new THREE.Euler(0.25, 0, 0), 0.002),
+    ];
+    const hands = solveHands({
+      right: {
+        x: up.clone().negate(), y: v3(1, 0, 0.1), palm: v3(0.023, -0.047, 0.05), cols: [grip, receiver, guard],
+        trigger: v3(0, -0.023, -0.0255), pulled: v3(0, -0.0233, -0.0204), thumb: v3(-0.019, 0.0, 0.01),
+        base: spreadBase(),
+      },
+      left: {
+        x: v3(-0.26, 0.8, -0.47), y: v3(-0.9, -0.35, -0.1), palm: v3(-0.0245, 0.012, -0.235), cols: [handguard],
+        base: spreadBase(0.6),
+      },
+      mag: { x: v3(-0.12, 1, 0.5), y: v3(-1, -0.25, 0.25), palm: v3(-0.013, -0.13, -0.085), cols: magCols, base: spreadBase() },
+      rack: {
+        x: v3(-0.12, 1, 0.5), y: v3(-1, -0.25, 0.25), palm: v3(-0.0155, -0.06, -0.08), cols: [well, receiver, ...magCols],
+        base: spreadBase(),
+      },
+      magObj: mag, rackObj: boltCatch,
+    });
+    root.add(hands.rightHand.root, hands.leftHand.root);
 
     const muzzle = new THREE.Object3D();
     muzzle.position.set(0, BORE_Y, -0.565);
@@ -202,13 +214,14 @@ export class MachineGunModel {
     return {
       id: 'machinegun', root,
       hipPos: v3(0.088, -0.112, -0.27), hipRot: new THREE.Euler(0.02, 0.06, 0.0, 'YXZ'),
-      reloadRot: new THREE.Euler(0.12, 0.3, -0.8, 'YXZ'), reloadPos: v3(-0.03, 0.055, -0.03),
+      reloadRot: new THREE.Euler(0.18, 0.2, -0.55, 'YXZ'), reloadPos: v3(-0.02, 0.045, -0.04),
       muzzle, eject,
       cycler: bolt, cycleTravel: 0.032, cycleTime: 0.07,
       trigger, hammer: null, dustCover,
-      mag, magOut: v3(0.0, -0.16, -0.04), magOutRot: new THREE.Euler(0.5, 0, 0.25),
-      rack: charge, rackTravel: 0.05,
-      leftHand, leftHandOnMag: v3(0, -0.178, 0.11),
+      mag, magOut: v3(0.0, -0.06, -0.004), magOutRot: new THREE.Euler(0.06, 0, 0),
+      magStow: v3(-0.08, -0.12, 0.05), magStowRot: new THREE.Euler(0.3, 0.4, 0.9),
+      rack: boltCatch, rackAxis: v3(0.0022, 0, 0), rackRot: new THREE.Euler(), rackHeld: false, boltLock: true,
+      ...hands,
       recoil: { back: 0.022, climb: 0.08, roll: 0.03 },
       flash: { color: new THREE.Color(1.0, 0.72, 0.38), scale: 0.11, light: 3.5, laser: false },
     };

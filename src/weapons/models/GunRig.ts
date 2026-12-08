@@ -6,6 +6,7 @@
  */
 
 import * as THREE from 'three';
+import type { HandRig, HandPlace, HandPose } from './Hands';
 
 export interface GunRig {
   id: string;
@@ -35,20 +36,34 @@ export interface GunRig {
 
   /** Detachable magazine / energy cell. */
   mag: THREE.Object3D;
-  /** Offset of the magazine when fully out (gun-local). */
+  /** Offset of the magazine when clear of the well (gun-local), and its rotation there. */
   magOut: THREE.Vector3;
   magOutRot: THREE.Euler;
+  /** Extra offset / rotation from the well mouth to the pouch where it is swapped. */
+  magStow: THREE.Vector3;
+  magStowRot: THREE.Euler;
 
-  /** Part pulled during the reload rack phase, along +Z by rackTravel (pistol: slide; rifle: charging handle). */
+  /**
+   * Part worked in the rack phase (pistol: slide; rifle: bolt catch; laser: the
+   * cell itself, twisted). Moves by rackAxis / rackRot at full travel.
+   */
   rack: THREE.Object3D | null;
-  rackTravel: number;
+  rackAxis: THREE.Vector3;
+  rackRot: THREE.Euler;
+  /** True: the part stays where the hand leaves it (twist lock). False: it snaps home (slide, catch). */
+  rackHeld: boolean;
+  /** Bolt / cycler held open through the reload until the rack phase (rifle bolt catch). */
+  boltLock: boolean;
 
-  /** Support hand (child of root) and where it goes to fetch the magazine. */
-  leftHand: THREE.Object3D;
-  /** Offset from the magazine's position to the hand while holding it. */
-  leftHandOnMag: THREE.Vector3;
-  /** How far (0..1) the support hand travels to the magazine; default 1. */
-  handReach?: number;
+  /** Trigger hand (child of root) and its grip; rightPull = index finger with the trigger pulled. */
+  rightHand: HandRig;
+  rightGrip: HandPlace & { pose: HandPose };
+  rightPull: HandPose;
+  /** Support hand (child of root): rest grip (root space), on the magazine (mag space), on the rack part (rack space). */
+  leftHand: HandRig;
+  leftGrip: HandPlace & { pose: HandPose };
+  leftOnMag: HandPlace & { pose: HandPose };
+  leftOnRack: HandPlace & { pose: HandPose };
 
   recoil: { back: number; climb: number; roll: number };
   flash: { color: THREE.Color; scale: number; light: number; laser: boolean };

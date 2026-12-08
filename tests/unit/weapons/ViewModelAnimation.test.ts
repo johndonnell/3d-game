@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest';
 import {
   reloadFrame,
   RELOAD_PHASES,
+  RACK_PEAK,
   ReloadTimer,
   stepSpring,
   damp,
@@ -13,44 +14,99 @@ import {
 } from '../../../src/weapons/ViewModelAnimation';
 
 describe('reloadFrame', () => {
+  const P = RELOAD_PHASES;
+  const mid = (s: readonly [number, number]) => (s[0] + s[1]) / 2;
+  const peakT = P.rack[0] + (P.rack[1] - P.rack[0]) * RACK_PEAK;
+
   it('returns the idle frame outside 0..1', () => {
     for (const t of [-1, 0, 1, 2]) {
       const f = reloadFrame(t);
       expect(f.phase).toBe('idle');
-      expect(f.pose + f.mag + f.hand + f.rack + f.seat).toBe(0);
+      expect(f.pose + f.magSlide + f.magAway + f.empty + f.seat + f.rack + f.handRack + f.boltHeld + f.snap).toBe(0);
+      expect(f.hand).toEqual({ from: 'grip', to: 'grip', blend: 0 });
+      expect(f.close).toBe(1);
     }
   });
 
   it('walks through the phases in order', () => {
-    expect(reloadFrame(0.2).phase).toBe('mag-out');
-    expect(reloadFrame(0.5).phase).toBe('mag-in');
-    expect(reloadFrame(0.75).phase).toBe('rack');
-    expect(reloadFrame(0.95).phase).toBe('finish');
+    const seen: string[] = [];
+    for (let t = 0.001; t < 1; t += 0.001) {
+      const p = reloadFrame(t).phase;
+      if (seen[seen.length - 1] !== p) seen.push(p);
+    }
+    expect(seen).toEqual(['reach', 'out', 'swap', 'in', 'seat', 'rack', 'return']);
   });
 
-  it('drops the mag fully out, then seats it again', () => {
-    const out = reloadFrame((RELOAD_PHASES.magOut[1] + RELOAD_PHASES.magIn[0]) / 2);
-    expect(out.mag).toBeCloseTo(1);
-    expect(out.pose).toBeCloseTo(1);
-    expect(out.hand).toBeCloseTo(1);
-    expect(reloadFrame(RELOAD_PHASES.magIn[1] + 0.01).mag).toBeCloseTo(0);
+  it('moves the support hand grip -> mag -> rack -> grip', () => {
+    const anchors: string[] = [];
+    for (let t = 0.001; t < 1; t += 0.001) {
+      const { from, to } = reloadFrame(t).hand;
+      const key = `${from}>${to}`;
+      if (anchors[anchors.length - 1] !== key) anchors.push(key);
+    }
+    expect(anchors).toEqual(['grip>mag', 'mag>rack', 'rack>grip']);
+    // The hand arrives at each anchor before it has to act there.
+    expect(reloadFrame(P.grab[1]).hand.blend).toBeCloseTo(1);
+    expect(reloadFrame(P.rackGrab[1]).hand.blend).toBeCloseTo(1);
+    expect(reloadFrame(0.995).hand).toMatchObject({ to: 'grip' });
+    expect(reloadFrame(0.995).hand.blend).toBeCloseTo(1, 1);
   });
 
-  it('racks after the mag is seated and returns to rest at the end', () => {
-    const r = RELOAD_PHASES.rack;
-    expect(reloadFrame(r[0] + (r[1] - r[0]) * 0.55).rack).toBeCloseTo(1);
+  it('opens and closes the support fingers at each hand-off', () => {
+    expect(reloadFrame(0.01).close).toBeCloseTo(1); // still on the grip
+    expect(reloadFrame(P.release[1] + 0.01).close).toBeCloseTo(0); // let go of the grip
+    expect(reloadFrame(P.grab[1] + 0.01).close).toBeCloseTo(1); // holding the mag
+    expect(reloadFrame(mid([P.out[0], P.seat[1]] as const)).close).toBeCloseTo(1); // carried through the swap
+    expect(reloadFrame(P.letGo[1] + 0.005).close).toBeCloseTo(0); // off the mag
+    expect(reloadFrame(P.rackGrab[1] + 0.005).close).toBeCloseTo(1); // on the rack part
+    expect(reloadFrame(P.rackLetGo[1] + 0.01).close).toBeCloseTo(0); // off the rack part
+    expect(reloadFrame(0.999).close).toBeCloseTo(1, 1); // back on the grip
+  });
+
+  it('pulls the mag out, swaps it, then seats it with a push', () => {
+    expect(reloadFrame(P.grab[0]).magSlide).toBe(0);
+    expect(reloadFrame(P.out[1]).magSlide).toBeCloseTo(1);
+    expect(reloadFrame(P.out[1]).magAway).toBe(0);
+    expect(reloadFrame(mid([P.away[1], P.back[0]] as const)).magAway).toBeCloseTo(1);
+    expect(reloadFrame(P.back[1]).magAway).toBeCloseTo(0);
+    expect(reloadFrame(P.back[1]).magSlide).toBeCloseTo(1);
+    expect(reloadFrame(P.in[1]).magSlide).toBeCloseTo(0);
+    expect(reloadFrame(mid(P.out)).empty).toBeGreaterThan(0);
+    expect(reloadFrame(mid(P.away)).empty).toBe(1);
+    expect(reloadFrame(P.seat[1]).empty).toBe(0);
+    expect(reloadFrame(mid(P.seat)).seat).toBeCloseTo(1);
+    expect(reloadFrame(P.in[0]).seat).toBe(0);
+  });
+
+  it('holds the bolt until the rack, then snaps it home', () => {
+    expect(reloadFrame(0.1).boltHeld).toBe(1);
+    expect(reloadFrame(P.seat[1]).boltHeld).toBe(1);
+    expect(reloadFrame(peakT - 0.001).rack).toBeGreaterThan(0.95);
+    expect(reloadFrame(peakT + 0.001).boltHeld).toBe(0);
+    expect(reloadFrame(peakT + 0.03).snap).toBeCloseTo(1);
+    expect(reloadFrame(P.seat[1]).snap).toBe(0);
+    // The hand stays back while the part snaps home without it.
+    expect(reloadFrame(P.rack[1] - 0.002).handRack).toBe(1);
+    expect(reloadFrame(P.rack[1] - 0.002).rack).toBeLessThan(0.2);
+  });
+
+  it('returns to rest at the end', () => {
     const end = reloadFrame(0.999);
     expect(end.pose).toBeLessThan(0.01);
-    expect(end.rack).toBeCloseTo(0);
+    expect(end.rack).toBe(0);
+    expect(end.magSlide + end.magAway + end.empty).toBe(0);
   });
 
-  it('keeps every channel within 0..1', () => {
-    for (let t = 0; t <= 1; t += 0.01) {
+  it('keeps every channel within range', () => {
+    for (let t = 0; t <= 1; t += 0.005) {
       const f = reloadFrame(t);
-      for (const v of [f.pose, f.mag, f.hand, f.rack, f.seat]) {
+      for (const v of [f.pose, f.magSlide, f.magAway, f.empty, f.seat, f.rack, f.handRack, f.boltHeld, f.snap, f.close]) {
         expect(v).toBeGreaterThanOrEqual(0);
         expect(v).toBeLessThanOrEqual(1);
       }
+      // Anticipation / overshoot stay small.
+      expect(f.hand.blend).toBeGreaterThan(-0.15);
+      expect(f.hand.blend).toBeLessThan(1.15);
     }
   });
 });
