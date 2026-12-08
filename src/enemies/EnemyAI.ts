@@ -13,6 +13,7 @@ import { SurfaceAdhesion } from '../wallcrawling/SurfaceAdhesion';
 import { TransitionController } from '../wallcrawling/TransitionController';
 import { HeadController } from '../wallcrawling/HeadController';
 import { PathfindingSystem } from '../wallcrawling/PathfindingSystem';
+import { CoverBrain } from './CoverBrain';
 import {
   Personality, rollPersonality, separation, steer, nextCooldown, shotPlan, Vec2,
 } from './GruntTactics';
@@ -38,6 +39,8 @@ export class EnemyAI {
   entity: Entity;
   config: EnemyConfig;
   enemyType: EnemyType;
+  /** Cover-and-peek tactics (gun enemies only) */
+  brain: CoverBrain | null = null;
   /** Movement + attack personality (chase enemies only) */
   personality: Personality | null = null;
   /** Shared list of all live AIs, set by the engine, used to keep bugs apart */
@@ -83,6 +86,9 @@ export class EnemyAI {
     if (config.movementPattern === 'chase') {
       this.personality = rollPersonality(config.attackRange);
     }
+    if (config.movementPattern === 'cover' && config.gun) {
+      this.brain = new CoverBrain(entity.position, config.gun, config.moveSpeed, config.attackRange, this);
+    }
     // Stagger the first shot so a room of bugs never volleys in sync
     this.nextAttackAt = Math.random() * config.attackCooldown * 1.5;
     this.movementTimer = Math.random() * 10;
@@ -123,6 +129,7 @@ export class EnemyAI {
   }
 
   update(deltaTime: number, playerPosition: THREE.Vector3): EnemyProjectile | null {
+    if (this.brain) return this.updateBrain(deltaTime, playerPosition);
     this.clock += deltaTime;
     // Track player velocity (for bugs that lead their shots)
     if (this.lastPlayerPos && deltaTime > 0) {
@@ -151,6 +158,20 @@ export class EnemyAI {
     }
 
     return null;
+  }
+
+  private updateBrain(deltaTime: number, playerPosition: THREE.Vector3): EnemyProjectile | null {
+    const health = this.entity.getComponent<HealthComponent>('HealthComponent');
+    const chest = this.aimTarget ?? playerPosition;
+    const shot = this.brain!.update(deltaTime, this.scene, playerPosition, chest, health ? health.health : 0, this.neighbors ?? []);
+    if (!shot) return null;
+    return {
+      position: shot.origin,
+      velocity: shot.direction.multiplyScalar(shot.speed),
+      damage: shot.damage,
+      color: shot.color,
+      lifetime: 4,
+    };
   }
 
   /** Extra pellets from a spread shot this frame (engine adds these too). */

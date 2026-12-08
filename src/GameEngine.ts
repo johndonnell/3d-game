@@ -647,6 +647,7 @@ export class GameEngine {
 
       if (aiIndex !== -1) {
         enemyType = this.enemyAIs[aiIndex].enemyType;
+        this.enemyAIs[aiIndex].brain?.dispose(); // free its cover spot
         this.enemyAIs.splice(aiIndex, 1);
       }
 
@@ -1043,6 +1044,7 @@ export class GameEngine {
       enemy.active = false;
       this.entityManager.destroyEntity(enemy.id);
     }
+    for (const ai of this.enemyAIs) ai.brain?.dispose();
     this.enemyAIs.length = 0;
     this.pathfindingSystem?.clearQueue();
   }
