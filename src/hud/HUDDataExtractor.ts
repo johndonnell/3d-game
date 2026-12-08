@@ -51,6 +51,7 @@ export class HUDDataExtractor {
       max: health.maxHealth,
       armor: health.armor,
       maxArmor: health.maxArmor,
+      shieldRegen: health.regenerating,
     };
   }
 

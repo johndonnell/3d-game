@@ -135,6 +135,7 @@ export class GameEngine {
     
     // Add health component
     const health = new HealthComponent(100, 100);
+    health.shieldRegen = true; // shield refills 5 s after the last hit
     this.player.addComponent(health);
     
     // Add movement component
@@ -315,6 +316,9 @@ export class GameEngine {
 
     // Update drops
     this.dropSystem.update(deltaTime, this.player);
+
+    // Shield regen: refills once the player has gone 5 s without being hit
+    this.player?.getComponent<HealthComponent>('HealthComponent')?.updateShield(deltaTime);
 
     // Update entities
     this.entityManager.update(deltaTime);
@@ -941,6 +945,7 @@ export class GameEngine {
       if (health) {
         health.health = health.maxHealth;
         health.armor = health.maxArmor;
+        health.timeSinceHit = Infinity;
       }
       const mv = this.player.getComponent<MovementComponent>('MovementComponent');
       if (mv) {

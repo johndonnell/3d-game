@@ -10,6 +10,8 @@ export interface HealthData {
   current: number;
   max: number;
   armor?: number;
+  /** shield is refilling this frame */
+  shieldRegen?: boolean;
   maxArmor?: number;
 }
 
@@ -85,6 +87,8 @@ export class HealthDisplay extends HUDElement {
     }
 
     this.updateArmor(data.armor ?? 0, data.maxArmor ?? 0);
+    const regen = data.shieldRegen ? 'on' : 'off';
+    if (this.armorRow.dataset.regen !== regen) this.armorRow.dataset.regen = regen;
   }
 
   private updateArmor(armor: number, maxArmor: number): void {
