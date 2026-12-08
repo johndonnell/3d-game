@@ -4,7 +4,7 @@
 
 import { Weapon } from './Weapon';
 import { AmmoType } from '../types';
-import { createLaserGun, LASER_GUN_AMMO, createPistol, createMachineGun } from './definitions';
+import { createLaserGun, LASER_GUN_AMMO, createPistol, createMachineGun, createRocketLauncher, ROCKET } from './definitions';
 
 export interface WeaponLoadout {
   weapons: Weapon[];
@@ -31,6 +31,10 @@ export class WeaponFactory {
     weapons.push(laserGun);
     ammunition.set(LASER_GUN_AMMO.type, LASER_GUN_AMMO.amount);
 
+    // Add rocket launcher (slot 4): one in the tube, the rest in reserve
+    weapons.push(createRocketLauncher());
+    ammunition.set(AmmoType.ROCKET, ROCKET.startingReserve);
+
     return { weapons, ammunition };
   }
 
@@ -42,6 +46,8 @@ export class WeaponFactory {
         return createMachineGun();
       case 'laser-gun':
         return createLaserGun();
+      case 'rocket-launcher':
+        return createRocketLauncher();
       default:
         console.warn(`Unknown weapon type: ${weaponType}`);
         return null;

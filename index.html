@@ -224,6 +224,12 @@
     .hh-armor-icon { width: 14px; height: 14px; color: #7fb5ff; transform: skewX(12deg); filter: drop-shadow(0 1px 0 var(--ink)); }
     .hh-armor-icon svg { width: 100%; height: 100%; display: block; }
     .hh-armor-num { font-size: 13px; font-weight: 700; color: #cfe3ff; transform: skewX(12deg); -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; }
+    /* Shield refilling: bright sweep along the bar + glowing icon */
+    .hh-armor[data-regen='on'] .seg-bar { --bar-col: #bfe0ff; box-shadow: 0 0 0 2px var(--ink), 0 0 12px 2px rgba(127, 200, 255, 0.85); }
+    .hh-armor[data-regen='on'] .hh-armor-icon { color: #e6f4ff; filter: drop-shadow(0 0 6px #7fd0ff) drop-shadow(0 1px 0 var(--ink)); animation: hhShieldBeat 0.5s ease-in-out infinite; }
+    .hh-armor[data-regen='on'] .hh-armor-num { color: #ffffff; }
+    @keyframes hhShieldBeat { 0%, 100% { transform: skewX(12deg) scale(1); } 50% { transform: skewX(12deg) scale(1.25); } }
+    @media (prefers-reduced-motion: reduce) { .hh-armor[data-regen='on'] .hh-armor-icon { animation: none; } }
     @keyframes hhPulse { 0%, 100% { opacity: 0; } 50% { opacity: 0.95; } }
 
     /* Ammo (bottom-right) */

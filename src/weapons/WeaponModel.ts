@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { PistolModel } from './models/PistolModel';
 import { MachineGunModel } from './models/MachineGunModel';
 import { LaserGunModel } from './models/LaserGunModel';
+import { RocketLauncherModel } from './models/RocketLauncherModel';
 import { GunRig, restPos, restRot } from './models/GunRig';
 import { ViewModelRenderer } from './ViewModelRenderer';
 import { createVMMaterial } from './models/ViewModelMaterials';
@@ -45,7 +46,8 @@ const rigCache = new Map<string, GunRig>();
 function buildRig(id: string): GunRig {
   const hit = rigCache.get(id);
   if (hit) return hit;
-  const rig = id === 'pistol' ? PistolModel.build() : id === 'machinegun' ? MachineGunModel.build() : LaserGunModel.build();
+  const rig = id === 'pistol' ? PistolModel.build() : id === 'machinegun' ? MachineGunModel.build()
+    : id === 'rocket-launcher' ? RocketLauncherModel.build() : LaserGunModel.build();
   rigCache.set(id, rig);
   return rig;
 }
@@ -82,6 +84,7 @@ export class WeaponModel {
   private lPose: HandPose = newPose();
   private holdA = { pos: new THREE.Vector3(), quat: new THREE.Quaternion() };
   private holdB = { pos: new THREE.Vector3(), quat: new THREE.Quaternion() };
+  private loaded = true;
 
   private flashSprite: THREE.Sprite;
   private flashCore: THREE.Sprite;
@@ -193,6 +196,16 @@ export class WeaponModel {
     return this.reloadTimer.active;
   }
 
+  /** Whether the gun in hand has a round chambered (hides the rocket in an empty tube). */
+  setLoaded(loaded: boolean): void {
+    this.loaded = loaded;
+  }
+
+  /** World-camera kick (rad/s) for the gun in hand, 0 when it has none. */
+  getCameraKick(): number {
+    return this.rig.cameraKick ?? 0;
+  }
+
   isSwitching(): boolean {
     return this.switcher.switching;
   }
@@ -220,6 +233,7 @@ export class WeaponModel {
     switch (this.currentWeaponId) {
       case 'pistol': return PistolModel.getBarrelTipOffset();
       case 'machinegun': return MachineGunModel.getBarrelTipOffset();
+      case 'rocket-launcher': return RocketLauncherModel.getBarrelTipOffset();
       default: return LaserGunModel.getBarrelTipOffset();
     }
   }
@@ -277,7 +291,17 @@ export class WeaponModel {
 
     // Reload timeline
     this.reloadTimer.update(dt);
-    const rf = reloadFrame(this.reloadTimer.t);
+    const rf = reloadFrame(this.reloadTimer.t, rig.reloadPhases);
+    if (rig.loadFromPouch && rig.reloadPhases && this.reloadTimer.active) {
+      // Hand-loaded round: a fresh one waits at the pouch until it is carried up
+      const P = rig.reloadPhases;
+      const tt = this.reloadTimer.t;
+      if (tt < P.back[0]) { rf.magAway = 1; rf.magSlide = 1; }
+      else if (tt < P.in[0]) rf.magSlide = 1;
+    }
+    if (rig.loadFromPouch && rig.reloadPhases) {
+      rig.mag.visible = this.reloadTimer.active ? this.reloadTimer.t >= rig.reloadPhases.grab[0] : this.loaded;
+    }
 
     // ---- Moving parts ----
     const c = this.cycleT;

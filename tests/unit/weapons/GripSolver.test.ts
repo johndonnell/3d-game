@@ -16,12 +16,14 @@ vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ctx
 import { PistolModel } from '../../../src/weapons/models/PistolModel';
 import { MachineGunModel } from '../../../src/weapons/models/MachineGunModel';
 import { LaserGunModel } from '../../../src/weapons/models/LaserGunModel';
+import { RocketLauncherModel } from '../../../src/weapons/models/RocketLauncherModel';
 import { boneOf, FINGER_COUNT, THUMB_F } from '../../../src/weapons/models/Hands';
 
 const rigs = {
   pistol: () => PistolModel.build(),
   machinegun: () => MachineGunModel.build(),
   'laser-gun': () => LaserGunModel.build(),
+  'rocket-launcher': () => RocketLauncherModel.build(),
 };
 
 describe.each(Object.entries(rigs))('%s grip', (_name, build) => {

@@ -13,15 +13,22 @@ import * as THREE from 'three';
 import { Pool, RingBuffer } from './Pool';
 import { Cell, createFxAtlas } from './FxTextures';
 import { BlobBatch, DecalBatch, StreakBatch } from './FxBatches';
+import { ToonFx } from './ToonFx';
+import { applyToonStyle } from '../rendering/ToonStyle';
 
 export const FX_LIMITS = {
-  particles: 384,
+  particles: 512,
   decals: 64,
   streaks: 256,
   blobs: 512,
   smoke: 96,
   acidDrops: 24,
+  rockets: 8,
 } as const;
+
+/** Range of the shared FX point light for muzzle flashes / small blasts and for rocket blasts. */
+const LIGHT_RANGE = 12;
+const BLAST_LIGHT_RANGE = 26;
 
 const enum Kind {
   Spark = 0, // stretched streak along its velocity
@@ -121,6 +128,11 @@ export class FxSystem {
   private readonly highlightGeometry = new THREE.SphereGeometry(0.035, 8, 6);
   private readonly highlightMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
 
+  /** Cel-shaded 3D puffs, debris and shock rings (rocket smoke and blasts). */
+  readonly toon: ToonFx;
+  /** Pooled rocket meshes (toon materials + ink hulls, built once). */
+  private readonly rockets: Pool<THREE.Object3D>;
+
   constructor(scene: THREE.Object3D, private readonly camera: THREE.PerspectiveCamera) {
     this.streaks = new StreakBatch(FX_LIMITS.streaks, this.atlas);
     this.blobs = new BlobBatch(FX_LIMITS.blobs, this.atlas, true, 5);
@@ -140,8 +152,26 @@ export class FxSystem {
 
     // One light for muzzle flashes and explosions. It exists from the start so no
     // material has to recompile the first time somebody fires.
-    this.light = new THREE.PointLight(0xffaa55, 0, 12, 2);
+    this.light = new THREE.PointLight(0xffaa55, 0, LIGHT_RANGE, 2);
     this.group.add(this.light);
+
+    this.toon = new ToonFx(this.group);
+    const rocketParts = makeRocketParts();
+    this.rockets = new Pool(FX_LIMITS.rockets, () => {
+      const root = new THREE.Group();
+      for (const [geo, mat] of rocketParts) {
+        const m = new THREE.Mesh(geo, mat);
+        m.castShadow = false;
+        m.userData.noShadow = true;
+        root.add(m);
+      }
+      applyToonStyle(root);
+      root.traverse((o) => { o.castShadow = false; o.receiveShadow = false; });
+      root.visible = false;
+      root.name = 'rocket';
+      this.group.add(root);
+      return root;
+    });
 
     this.drops = new Pool(FX_LIMITS.acidDrops, () => {
       const body = new THREE.Mesh(this.dropGeometry, this.dropMaterial);
@@ -171,6 +201,7 @@ export class FxSystem {
     this.streaks.begin();
     this.blobs.begin();
     this.smoke.begin();
+    this.toon.begin(this.time);
   }
 
   /** End of a frame: advance particles/decals/light, then upload the batches. */
@@ -226,6 +257,8 @@ export class FxSystem {
       if (t >= 1) this.lightLife = 0;
     }
 
+    this.toon.update(dt);
+    this.toon.end();
     this.streaks.end();
     this.blobs.end();
     this.smoke.end();
@@ -258,7 +291,10 @@ export class FxSystem {
     d.heat = heat ? 1 : 0; d.heatDecay = 1.6;
   }
 
-  flashLight(x: number, y: number, z: number, color: number, peak: number, life: number): void {
+  flashLight(x: number, y: number, z: number, color: number, peak: number, life: number, range = LIGHT_RANGE): void {
+    // A bigger flash already running wins over a muzzle flash
+    if (this.lightLife > 0 && this.light.intensity > peak * 1.5) return;
+    this.light.distance = range; // a uniform: changing it compiles nothing
     this.light.position.set(x, y, z);
     this.light.color.setHex(color);
     this.lightPeak = peak;
@@ -383,6 +419,80 @@ export class FxSystem {
     this.flashLight(x, y + 0.5, z, 0xff8a30, 40, 0.35);
   }
 
+  /**
+   * Rocket blast, anime style: white flash + star, stepped-tone toon fireball and
+   * billowing smoke (ToonFx), crisp shockwave rings, radial speed-line sparks, embers,
+   * flying debris, a long-lived scorch and a big short light. Everything is pooled.
+   */
+  rocketExplosion(x: number, y: number, z: number, nx: number, ny: number, nz: number, onSurface: boolean): void {
+    const cx = x + nx * 0.8, cy = y + ny * 0.8, cz = z + nz * 0.8;
+    // Flash: a big hot pop for one or two frames, then a lingering warm halo for the bloom
+    this.emit(Kind.Glow, cx, cy, cz, 0, 0, 0, 0.07, 4, 7, [3.6, 3.2, 2.4], [3, 1.4, 0.4], 0.85, Cell.Glow);
+    const star = this.emit(Kind.Glow, cx, cy, cz, 0, 0, 0, 0.08, 7.5, 4, [4, 3.8, 3.2], [3.6, 2, 0.6], 0.85, Cell.Star);
+    if (star) star.rotV = rr(-2, 2);
+    this.emit(Kind.Glow, cx, cy, cz, 0, 0, 0, 0.05, 2.4, 3, [5, 5, 5], [4, 3.4, 2], 1, Cell.Disc);
+    this.emit(Kind.Glow, cx, cy, cz, 0, 1, 0, 0.4, 4.5, 6, [2, 0.7, 0.15], [0.6, 0.1, 0.02], 0.3, Cell.Glow);
+
+    this.toon.explosion(x, y, z, nx, ny, nz, onSurface, 1);
+
+    // Speed lines: long thin white-hot streaks flung out radially (biased off the surface)
+    for (let i = 0; i < 26; i++) {
+      let dx = rr(-1, 1), dy = rr(-1, 1), dz = rr(-1, 1);
+      const l = Math.hypot(dx, dy, dz) || 1;
+      dx /= l; dy /= l; dz /= l;
+      const d = dx * nx + dy * ny + dz * nz;
+      if (d < 0) { dx -= 1.6 * d * nx; dy -= 1.6 * d * ny; dz -= 1.6 * d * nz; }
+      const sp = rr(38, 62);
+      this.emit(Kind.Spark, cx, cy, cz, dx * sp, dy * sp, dz * sp, rr(0.13, 0.24), rr(0.035, 0.06), 0.015, [4, 3.6, 2.4], [3.4, 1.2, 0.25], 1, 0, 4.5, 0, 0.055);
+    }
+    // Embers: slower, gravity, arcing out and cooling
+    for (let i = 0; i < 30; i++) {
+      const a = rand() * Math.PI * 2, e = rr(-0.1, 1), sp = rr(5, 16);
+      const c = Math.sqrt(1 - e * e);
+      this.emit(Kind.Spark, cx, cy, cz, Math.cos(a) * c * sp + nx * 4, e * sp + 3 + ny * 2, Math.sin(a) * c * sp + nz * 4, rr(0.6, 1.3), rr(0.025, 0.045), 0.01, [3.6, 1.8, 0.45], [1.3, 0.25, 0.05], 1, 0, 0.7, 12, 0.04);
+    }
+    if (onSurface) this.addDecal(x - nx * 0.25, y - ny * 0.25, z - nz * 0.25, nx, ny, nz, 4.4, Cell.Scorch, 26, [3.2, 0.9, 0.2]);
+    this.flashLight(cx, cy + 0.4, cz, 0xff9a40, 45, 0.5, BLAST_LIGHT_RANGE);
+  }
+
+  /** Rocket launch: big star flash, bright core and a puff of toon smoke at the tube. */
+  rocketLaunch(x: number, y: number, z: number): void {
+    const f = this.camFwd;
+    const ox = x + f.x * 0.1, oy = y + f.y * 0.1, oz = z + f.z * 0.1;
+    const rot = rand() * Math.PI * 2;
+    const col: [number, number, number] = [3.6, 1.8, 0.5];
+    const star = this.emit(Kind.Glow, ox, oy, oz, 0, 0, 0, 0.08, 1.2, 0.9, col, col, 1, Cell.Star);
+    if (star) star.rot = rot;
+    this.emit(Kind.Glow, ox, oy, oz, 0, 0, 0, 0.12, 1.3, 2, [3, 1.5, 0.4], [1.5, 0.4, 0.1], 0.8, Cell.Glow);
+    this.emit(Kind.Glow, ox, oy, oz, 0, 0, 0, 0.06, 0.55, 0.4, [5, 5, 4.5], col, 1, Cell.Disc);
+    for (let i = 0; i < 6; i++) {
+      const sp = rr(14, 30);
+      this.emit(Kind.Spark, ox, oy, oz, f.x * sp + rr(-5, 5), f.y * sp + rr(-5, 5), f.z * sp + rr(-5, 5), rr(0.08, 0.16), 0.016, 0.01, [3.4, 2, 0.7], [2, 0.6, 0.1], 1, 0, 2, 6, 0.03);
+    }
+    this.flashLight(ox, oy, oz, 0xffa040, 14, 0.12);
+  }
+
+  // ------------------------------------------------------------------ rocket meshes
+
+  acquireRocket(): THREE.Object3D | null {
+    const r = this.rockets.acquire();
+    if (r) r.visible = true;
+    return r;
+  }
+
+  releaseRocket(r: THREE.Object3D): void {
+    if (this.rockets.release(r)) r.visible = false;
+  }
+
+  /** Nose along (dx, dy, dz); `spin` rolls the rocket about its axis. */
+  placeRocket(r: THREE.Object3D, x: number, y: number, z: number, dx: number, dy: number, dz: number, spin: number): void {
+    r.position.set(x, y, z);
+    _dir.set(dx, dy, dz).normalize();
+    r.quaternion.setFromUnitVectors(_up, _dir);
+    _q.setFromAxisAngle(_up, spin);
+    r.quaternion.multiply(_q);
+  }
+
   /** Soft glowing puff for orb trails (laser orb, rockets, enemy shots). */
   trailGlow(x: number, y: number, z: number, size: number, color: [number, number, number], life: number, alpha: number, jitter = 0.4): void {
     this.emit(Kind.Glow, x + rr(-0.05, 0.05), y + rr(-0.05, 0.05), z + rr(-0.05, 0.05), rr(-jitter, jitter), rr(-jitter, jitter), rr(-jitter, jitter), life, size, size * 0.15, color, color, alpha, Cell.Glow, 2.5, 0);
@@ -436,10 +546,22 @@ export class FxSystem {
     this.light.intensity = 0;
     for (const d of this.drops.items) d.root.visible = false;
     this.drops.clear();
+    for (const r of this.rockets.items) r.visible = false;
+    this.rockets.clear();
+    this.toon.reset();
   }
 
-  get stats(): { particles: number; decals: number; drops: number } {
-    return { particles: this.particles.activeCount, decals: this.decals.items.filter((d) => d.live).length, drops: this.drops.activeCount };
+  /** Draw every pooled batch / mesh once (shader + buffer warm-up at load). */
+  prewarm(): void {
+    for (const batch of [this.streaks, this.blobs, this.smoke, this.decalBatch]) batch.prewarm();
+    this.toon.prewarm();
+  }
+
+  get stats(): { particles: number; decals: number; drops: number; rockets: number; puffs: number; trailPuffs: number; chunks: number; rings: number } {
+    return {
+      particles: this.particles.activeCount, decals: this.decals.items.filter((d) => d.live).length, drops: this.drops.activeCount,
+      rockets: this.rockets.activeCount, ...this.toon.stats,
+    };
   }
 }
 
@@ -451,6 +573,46 @@ export interface AcidDrop {
 
 const _up = new THREE.Vector3(0, 1, 0);
 const _dir = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+
+/**
+ * World rocket (nose on +Y, 0.78 m): ivory body, red-orange warhead with a dark tip,
+ * glowing orange band, gunmetal tail with four fins and a hot nozzle. Standard
+ * materials here; applyToonStyle converts them and adds ink hulls once per pooled mesh.
+ */
+function makeRocketParts(): Array<[THREE.BufferGeometry, THREE.Material]> {
+  const ivory = new THREE.MeshStandardMaterial({ color: 0xece6da });
+  const warhead = new THREE.MeshStandardMaterial({ color: 0xe8432a });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x2d3038 });
+  const band = new THREE.MeshStandardMaterial({ color: 0xffb040, emissive: 0xff7a20, emissiveIntensity: 2.2 });
+  const nozzle = new THREE.MeshStandardMaterial({ color: 0xffd080, emissive: 0xffa040, emissiveIntensity: 3 });
+  const body = new THREE.CylinderGeometry(0.055, 0.055, 0.42, 14);
+  body.translate(0, -0.03, 0);
+  const nose = new THREE.LatheGeometry(
+    [[0.0005, 0.42], [0.012, 0.415], [0.03, 0.385], [0.046, 0.33], [0.055, 0.27], [0.056, 0.2]].map(([r, y]) => new THREE.Vector2(r, y)).reverse(),
+    14
+  );
+  const tip = new THREE.ConeGeometry(0.016, 0.03, 10);
+  tip.translate(0, 0.425, 0);
+  const ring = new THREE.CylinderGeometry(0.058, 0.058, 0.025, 14);
+  ring.translate(0, 0.19, 0);
+  const tail = new THREE.CylinderGeometry(0.05, 0.036, 0.08, 14);
+  tail.translate(0, -0.28, 0);
+  const fins: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 4; i++) {
+    const f = new THREE.BoxGeometry(0.008, 0.13, 0.07);
+    f.translate(0, -0.22, 0.085);
+    f.rotateY((i * Math.PI) / 2 + Math.PI / 4);
+    fins.push(f);
+  }
+  const glow = new THREE.CylinderGeometry(0.03, 0.03, 0.02, 12);
+  glow.translate(0, -0.325, 0);
+  return [
+    [body, ivory], [nose, warhead], [tip, dark], [ring, band], [tail, dark],
+    ...fins.map((f): [THREE.BufferGeometry, THREE.Material] => [f, dark]),
+    [glow, nozzle],
+  ];
+}
 
 /** Teardrop: round nose on +Y, tapered tail behind (-Y). */
 function makeDropGeometry(): THREE.BufferGeometry {

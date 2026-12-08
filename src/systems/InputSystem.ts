@@ -15,6 +15,9 @@ export class InputSystem {
   
   private canvas: HTMLCanvasElement | null;
   private isPointerLocked: boolean;
+  /** Mouse-wheel notches since the last consumeWheel() (+ = down / next weapon). */
+  private wheelSteps = 0;
+  private wheelAccum = 0;
 
   constructor() {
     this.keys = new Map<string, boolean>();
@@ -40,6 +43,7 @@ export class InputSystem {
       [Action.SWITCH_WEAPON_1, 'Digit1'],
       [Action.SWITCH_WEAPON_2, 'Digit2'],
       [Action.SWITCH_WEAPON_3, 'Digit3'],
+      [Action.SWITCH_WEAPON_4, 'Digit4'],
       [Action.PAUSE, 'Escape'],
     ]);
   }
@@ -57,6 +61,7 @@ export class InputSystem {
     window.addEventListener('mousemove', this.handleMouseMove.bind(this));
     window.addEventListener('mousedown', this.handleMouseDown.bind(this));
     window.addEventListener('mouseup', this.handleMouseUp.bind(this));
+    window.addEventListener('wheel', this.handleWheel, { passive: true });
     
     // Pointer lock events
     if (this.canvas) {
@@ -100,6 +105,21 @@ export class InputSystem {
     const mouseKey = `Mouse${event.button}`;
     this.keys.set(mouseKey, false);
     this.keysJustPressed.set(mouseKey, false);
+  }
+
+  /** Wheel: one weapon step per notch (trackpads send many small deltas, so accumulate). */
+  handleWheel = (event: { deltaY: number; deltaMode?: number }): void => {
+    const px = event.deltaMode === 1 ? event.deltaY * 40 : event.deltaMode === 2 ? event.deltaY * 800 : event.deltaY;
+    this.wheelAccum += px;
+    while (this.wheelAccum >= 90) { this.wheelSteps++; this.wheelAccum -= 90; }
+    while (this.wheelAccum <= -90) { this.wheelSteps--; this.wheelAccum += 90; }
+  };
+
+  /** Wheel notches since the last call (positive = scrolled down), then reset. */
+  consumeWheel(): number {
+    const n = this.wheelSteps;
+    this.wheelSteps = 0;
+    return n;
   }
 
   private requestPointerLock(): void {
@@ -162,6 +182,7 @@ export class InputSystem {
     window.removeEventListener('mousemove', this.handleMouseMove.bind(this));
     window.removeEventListener('mousedown', this.handleMouseDown.bind(this));
     window.removeEventListener('mouseup', this.handleMouseUp.bind(this));
+    window.removeEventListener('wheel', this.handleWheel);
     
     if (this.canvas) {
       this.canvas.removeEventListener('click', this.requestPointerLock.bind(this));

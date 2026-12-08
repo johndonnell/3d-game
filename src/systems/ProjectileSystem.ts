@@ -17,9 +17,34 @@ import { EnemyProjectile } from '../enemies/EnemyAI';
 import { findLevel, segmentHit, hasLineOfSight, getStaticBoxes } from '../levels/ColliderCache';
 import { AcidDrop, FxSystem, IMPACT, ImpactStyle } from '../effects/FxSystem';
 import { Cell } from '../effects/FxTextures';
+import { ROCKET, ROCKET_LAUNCHER_ID } from '../weapons/definitions/RocketLauncher';
+import { BlastSpec, blastDamage, blastFalloff, distanceToBody } from './ExplosionDamage';
+import { MovementComponent } from '../components/MovementComponent';
 
 type Vec3 = [number, number, number];
-type FxKind = 'pistol' | 'mg' | 'mgExplosive' | 'laser' | 'laserCharged';
+type FxKind = 'pistol' | 'mg' | 'mgExplosive' | 'laser' | 'laserCharged' | 'rocket';
+
+/** Rocket blast numbers in the shape the damage maths wants. */
+export const ROCKET_BLAST: BlastSpec = {
+  damage: ROCKET.damage, radius: ROCKET.radius, coreRadius: ROCKET.coreRadius, minFraction: ROCKET.minFraction,
+};
+
+/** A rocket in flight: its sound follows it. */
+export interface RocketSoundHandle {
+  update(position: THREE.Vector3): void;
+  stop(): void;
+}
+
+/** What happened in an explosion (camera shake, tests). */
+export interface ExplosionEvent {
+  position: THREE.Vector3;
+  radius: number;
+  rocket: boolean;
+  /** Damage dealt to the player (0 when out of range or behind cover). */
+  playerDamage: number;
+  /** Enemies hit and how much each took. */
+  hits: Array<{ entity: Entity; damage: number }>;
+}
 
 interface PlayerProjectile {
   position: THREE.Vector3;
@@ -38,6 +63,21 @@ interface PlayerProjectile {
   fxSeed?: number;
   fxAcc?: number;
   fxStep?: number;
+  // Rocket state
+  rocket?: RocketState;
+}
+
+interface RocketState {
+  age: number;
+  speed: number;
+  /** Straight-line direction; the wobble rides on top of it and dies out. */
+  dir: THREE.Vector3;
+  side: THREE.Vector3;
+  up: THREE.Vector3;
+  phase: number;
+  mesh: THREE.Object3D | null;
+  sound: RocketSoundHandle | null;
+  smokeAcc: number;
 }
 
 type EnemyShot = EnemyProjectile & { fxOrigin?: THREE.Vector3; fxAcc?: number; fxDrop?: AcidDrop | null; fxSeed?: number };
@@ -51,12 +91,29 @@ const _dir = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _n = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
+const DOWN = new THREE.Vector3(0, -1, 0);
+const _X = new THREE.Vector3(1, 0, 0);
+const _sweep = new THREE.Vector3();
+const _blast = new THREE.Vector3();
+const _probe = new THREE.Vector3();
+const _push = new THREE.Vector3();
+const ROCKET_GLOW: Vec3 = [3, 1.2, 0.3];
+const ROCKET_SPARK: Vec3 = [3.4, 1.6, 0.4];
+/** Lateral wobble speed of a fresh rocket (m/s); it dies out within ~0.6 s. */
+const ROCKET_WOBBLE = 2.4;
 
 /** Optional sound hook: kind of hit and where it happened. */
 export type ImpactSoundKind = 'wall' | 'flesh' | 'energy' | 'explosion';
 
 export class ProjectileSystem {
   onImpactSound: ((kind: ImpactSoundKind, position: THREE.Vector3) => void) | null = null;
+  /** Rocket blast (big layered boom), separate from the small explosion sound. */
+  onRocketExplosionSound: ((position: THREE.Vector3) => void) | null = null;
+  /** Starts the 3D flight hiss of a new rocket. */
+  onRocketLaunched: ((position: THREE.Vector3) => RocketSoundHandle | null) | null = null;
+  /** Every explosion, after damage (camera shake, HUD, tests). */
+  onExplosion: ((e: ExplosionEvent) => void) | null = null;
+  private player: Entity | null = null;
 
   private playerProjectiles: PlayerProjectile[];
   private enemyProjectiles: EnemyShot[];
@@ -90,6 +147,12 @@ export class ProjectileSystem {
         projectile.explosionRadius = 5;
         projectile.damage = 50; // Higher damage for explosive
       }
+      if (weaponId === ROCKET_LAUNCHER_ID) {
+        projectile.isExplosive = true;
+        projectile.explosionRadius = ROCKET.radius;
+        projectile.damage = ROCKET.damage;
+        projectile.lifetime = ROCKET.lifetime;
+      }
 
       this.initProjectileVisual(projectile, mode, weaponId);
       this.playerProjectiles.push(projectile);
@@ -105,6 +168,7 @@ export class ProjectileSystem {
   }
 
   update(deltaTime: number, player: Entity | null): void {
+    this.player = player;
     this.fx.begin(deltaTime);
     this.updatePlayerProjectiles(deltaTime);
     this.updateEnemyProjectiles(deltaTime, player);
@@ -121,6 +185,19 @@ export class ProjectileSystem {
     let kind: FxKind = 'pistol';
     if (weaponId === 'laser-gun') kind = mode === 'secondary' ? 'laserCharged' : 'laser';
     else if (weaponId === 'machinegun') kind = mode === 'secondary' ? 'mgExplosive' : 'mg';
+    else if (weaponId === ROCKET_LAUNCHER_ID) kind = 'rocket';
+
+    if (kind === 'rocket') {
+      const speed = projectile.velocity.length() || ROCKET.speed;
+      const dir = projectile.velocity.clone().divideScalar(speed);
+      const side = new THREE.Vector3().crossVectors(dir, Math.abs(dir.y) > 0.95 ? _X : UP).normalize();
+      const up = new THREE.Vector3().crossVectors(side, dir);
+      const mesh = this.fx.acquireRocket();
+      projectile.rocket = {
+        age: 0, speed, dir, side, up, phase: Math.random() * Math.PI * 2, mesh,
+        sound: this.onRocketLaunched?.(projectile.position) ?? null, smokeAcc: 0,
+      };
+    }
 
     projectile.fxKind = kind;
     projectile.fxOrigin = projectile.position.clone();
@@ -180,6 +257,27 @@ export class ProjectileSystem {
         return;
       }
 
+      case 'rocket': {
+        const r = p.rocket;
+        if (!r) return;
+        if (r.mesh) fx.placeRocket(r.mesh, head.x, head.y, head.z, _dir.x, _dir.y, _dir.z, r.age * 9);
+        r.sound?.update(head);
+        // Exhaust at the nozzle: flame tongue, flickering fire sprite, hot core, wide glow
+        const tx = head.x - _dir.x * 0.36, ty = head.y - _dir.y * 0.36, tz = head.z - _dir.z * 0.36;
+        const flick = 0.8 + 0.4 * Math.random();
+        const grow = Math.min(1, 0.35 + r.age * 6);
+        const len = 1.05 * flick * grow;
+        fx.streaks.push(tx - _dir.x * len, ty - _dir.y * len, tz - _dir.z * len, tx, ty, tz, 0.12 * flick * grow, 3.4, 3.6, 1.7, 0.45, 1, 0.7, seed);
+        fx.blobs.push(tx, ty, tz, 0.62 * flick * grow, 3.4, 1.7, 0.45, 0.95, fx.time * 9 + seed, Cell.Fire);
+        fx.blobs.push(tx, ty, tz, Math.max(1.9 * grow, camDist * 0.03), 2.6, 1.0, 0.25, 0.5, 0, Cell.Glow);
+        fx.blobs.push(tx, ty, tz, 0.2 * flick, 5, 4.6, 3.6, 1, 0, Cell.Disc);
+        if (Math.random() < 0.5) fx.blobs.push(tx, ty, tz, 0.5 * flick, 3.6, 2.6, 1.2, 0.7, Math.random() * 6.28, Cell.Star);
+        this.rocketDir.copy(_dir);
+        // No smoke right in front of the lens: the trail starts once the rocket is clear
+        if (fromOrigin > 2.8) this.trail(p, prev, head, 0.5, this.emitRocketTrail);
+        return;
+      }
+
       case 'mgExplosive': {
         const len = Math.min(2.6, fromOrigin);
         if (len > 0.05) fx.streaks.push(head.x - _dir.x * len, head.y - _dir.y * len, head.z - _dir.z * len, head.x, head.y, head.z, 0.17, 1.5, 2.4, 0.9, 0.2, 0.7, 0.3, seed);
@@ -204,6 +302,15 @@ export class ProjectileSystem {
     this.fx.trailGlow(x, y, z, 0.5, [2.4, 0.9, 0.2], 0.3, 0.7, 0.4);
     this.fx.trailSmoke(x, y, z, 0.25, 0.35);
     if (n % 3 === 0) this.fx.trailSpark(x, y, z, [3.2, 1.5, 0.4], 2.5, 8);
+  };
+
+  private rocketDir = new THREE.Vector3();
+  private emitRocketTrail = (x: number, y: number, z: number, n: number): void => {
+    const d = this.rocketDir;
+    const bx = x - d.x * 0.5, by = y - d.y * 0.5, bz = z - d.z * 0.5;
+    this.fx.toon.trailPuff(bx, by, bz, 1);
+    this.fx.trailGlow(bx, by, bz, 0.55, ROCKET_GLOW, 0.18, 0.7, 0.3);
+    if (n % 2 === 0) this.fx.trailSpark(bx, by, bz, ROCKET_SPARK, 3, 6);
   };
 
   /** Emit `fn` at fixed spacing along prev -> head (carrying the remainder across frames). */
@@ -264,12 +371,32 @@ export class ProjectileSystem {
     for (let i = this.playerProjectiles.length - 1; i >= 0; i--) {
       const projectile = this.playerProjectiles[i];
 
+      // Rockets: a slight corkscrew wobble off the tube that settles into a straight line
+      const rk = projectile.rocket;
+      if (rk) {
+        rk.age += deltaTime;
+        const w = ROCKET_WOBBLE * Math.exp(-rk.age * 4);
+        const ph = rk.phase + rk.age * 21;
+        projectile.velocity.copy(rk.dir).multiplyScalar(rk.speed)
+          .addScaledVector(rk.side, Math.sin(ph) * w)
+          .addScaledVector(rk.up, Math.cos(ph * 0.8) * w * 0.7);
+      }
+
       // Update position
       const prev = _prev.copy(projectile.position);
       projectile.position.addScaledVector(projectile.velocity, deltaTime);
 
       // Walls and cover stop shots (swept test, so fast shots cannot tunnel through)
       const wallHit = this.hitWorld(prev, projectile.position);
+      // A rocket can meet an enemy before the wall behind it: sweep enemies up to the wall
+      const rocketEnemy = rk ? this.sweptEnemyHit(prev, wallHit ?? projectile.position, _sweep) : null;
+      if (rk && rocketEnemy) {
+        projectile.position.copy(_sweep);
+        this.drawPlayerProjectile(projectile, prev, _sweep);
+        this.createExplosion(_sweep, projectile.explosionRadius ?? ROCKET.radius, projectile.damage, undefined, true);
+        this.removePlayerProjectile(i);
+        continue;
+      }
       if (wallHit) {
         projectile.position.copy(wallHit);
         this.drawPlayerProjectile(projectile, prev, wallHit); // tracer reaches the wall
@@ -278,7 +405,7 @@ export class ProjectileSystem {
         if (projectile.isExplosive && projectile.explosionRadius) {
           // Pull back slightly so the blast starts on the near side of the wall
           const back = prev.clone().sub(wallHit).normalize().multiplyScalar(0.3);
-          this.createExplosion(wallHit.clone().add(back), projectile.explosionRadius, projectile.damage, normal);
+          this.createExplosion(wallHit.clone().add(back), projectile.explosionRadius, projectile.damage, normal, !!rk, wallHit);
         } else {
           const s = this.impactStyleFor(projectile);
           this.fx.impact(wallHit.x, wallHit.y, wallHit.z, normal.x, normal.y, normal.z, s, true);
@@ -321,7 +448,7 @@ export class ProjectileSystem {
         if (projectile.lifetime <= 0) {
           // Handle explosive projectiles that expire
           if (projectile.isExplosive && projectile.explosionRadius) {
-            this.createExplosion(projectile.position, projectile.explosionRadius, projectile.damage);
+            this.createExplosion(projectile.position, projectile.explosionRadius, projectile.damage, undefined, !!rk);
           }
           
           this.removePlayerProjectile(i);
@@ -330,7 +457,88 @@ export class ProjectileSystem {
     }
   }
 
-  private createExplosion(position: THREE.Vector3, radius: number, damage: number, surfaceNormal?: THREE.Vector3): void {
+  /**
+   * First enemy touched along from -> to (sampled every 0.3 m with the same hit
+   * volume as a point test). Writes the contact point to `out`.
+   */
+  private sweptEnemyHit(from: THREE.Vector3, to: THREE.Vector3, out: THREE.Vector3): Entity | null {
+    const d = from.distanceTo(to);
+    const steps = Math.max(1, Math.ceil(d / 0.3));
+    for (let s = 1; s <= steps; s++) {
+      _probe.lerpVectors(from, to, s / steps);
+      const e = this.enemyAt(_probe);
+      if (e) { out.copy(_probe); return e; }
+    }
+    return null;
+  }
+
+  /**
+   * Rocket blast: damage falls off with distance to each target's body, solid cover
+   * blocks it (line of sight to the body centre or its nearest point), the shooter
+   * takes a reduced share, and enemies get a short shove away from the centre.
+   */
+  private rocketBlast(position: THREE.Vector3, radius: number, damage: number): ExplosionEvent {
+    const spec: BlastSpec = { ...ROCKET_BLAST, damage, radius };
+    const hits: ExplosionEvent['hits'] = [];
+    const level = findLevel(this.renderSystem.scene);
+    for (const enemy of this.entityManager.getEntitiesByType(EntityType.ENEMY)) {
+      if (!enemy.active) continue;
+      const ep = enemy.position;
+      const top = ((enemy as any).hitTop as number | undefined) ?? 2;
+      const dist = distanceToBody(position.x, position.y, position.z, ep.x, ep.y - 1, ep.y - 1 + top, ep.z);
+      if (dist > radius) continue;
+      _probe.set(ep.x, Math.min(Math.max(position.y, ep.y - 1), ep.y - 1 + top), ep.z);
+      if (!this.hasClearPath(position, ep) && !this.hasClearPath(position, _probe)) continue;
+      const health = enemy.getComponent<HealthComponent>('HealthComponent');
+      const dmg = blastDamage(dist, spec);
+      if (health && dmg > 0) {
+        health.takeDamage(dmg);
+        hits.push({ entity: enemy, damage: dmg });
+      }
+      // Knock back (horizontal), never into or through a wall
+      _push.set(ep.x - position.x, 0, ep.z - position.z);
+      const l = _push.length();
+      if (l > 1e-3) {
+        _push.multiplyScalar((ROCKET.knockback * blastFalloff(dist, spec)) / l).add(ep);
+        if (!level || segmentHit(level, ep, _push) === null) ep.copy(_push);
+      }
+    }
+
+    let playerDamage = 0;
+    const player = this.player;
+    if (player) {
+      const mv = player.getComponent<MovementComponent>('MovementComponent');
+      const h = mv ? (mv.isCrouching ? mv.crouchingHeight : mv.standingHeight) : 1.8;
+      const pp = player.position;
+      const dist = distanceToBody(position.x, position.y, position.z, pp.x, pp.y - h / 2, pp.y + h / 2, pp.z);
+      if (dist <= radius) {
+        _probe.set(pp.x, Math.min(Math.max(position.y, pp.y - h / 2), pp.y + h / 2), pp.z);
+        if (this.hasClearPath(position, pp) || this.hasClearPath(position, _probe)) {
+          playerDamage = blastDamage(dist, spec, ROCKET.selfDamageScale);
+          player.getComponent<HealthComponent>('HealthComponent')?.takeDamage(playerDamage);
+        }
+      }
+    }
+    return { position: position.clone(), radius, rocket: true, playerDamage, hits };
+  }
+
+  private createExplosion(position: THREE.Vector3, radius: number, damage: number, surfaceNormal?: THREE.Vector3, rocket = false, surfacePoint?: THREE.Vector3): void {
+    if (rocket) {
+      if (this.onRocketExplosionSound) this.onRocketExplosionSound(position);
+      else this.onImpactSound?.('explosion', position);
+      if (surfaceNormal && surfacePoint) {
+        this.fx.rocketExplosion(surfacePoint.x, surfacePoint.y, surfacePoint.z, surfaceNormal.x, surfaceNormal.y, surfaceNormal.z, true);
+      } else {
+        // Mid-air / on an enemy: use the ground below when it is close, for the ring and scorch
+        _blast.copy(position).addScaledVector(DOWN, 2.2);
+        const ground = this.hitWorld(position, _blast);
+        if (ground && position.y - ground.y < 2.2) this.fx.rocketExplosion(ground.x, ground.y, ground.z, 0, 1, 0, true);
+        else this.fx.rocketExplosion(position.x, position.y - 0.8, position.z, 0, 1, 0, false);
+      }
+      const e = this.rocketBlast(position, radius, damage);
+      this.onExplosion?.(e);
+      return;
+    }
     this.onImpactSound?.('explosion', position);
     // Visual: flash, fireball, smoke, shockwave, embers, scorch (all pooled)
     if (surfaceNormal) this.fx.explosion(position.x, position.y, position.z, radius, surfaceNormal.x, surfaceNormal.y, surfaceNormal.z, true);
@@ -350,6 +558,7 @@ export class ProjectileSystem {
         }
       }
     }
+    this.onExplosion?.({ position: position.clone(), radius, rocket: false, playerDamage: 0, hits: [] });
   }
 
   // ---------------------------------------------------------------- enemy shots
@@ -478,18 +687,23 @@ export class ProjectileSystem {
   }
 
   private checkProjectileEnemyCollision(projectile: PlayerProjectile): Entity | null {
+    return this.enemyAt(projectile.position);
+  }
+
+  /** The enemy whose hit volume contains point p, if any. */
+  private enemyAt(p: THREE.Vector3): Entity | null {
     const enemies = this.entityManager.getEntitiesByType(EntityType.ENEMY);
 
     for (const enemy of enemies) {
       if (!enemy.active) continue;
 
       // Calculate distance in XZ plane (horizontal)
-      const dx = projectile.position.x - enemy.position.x;
-      const dz = projectile.position.z - enemy.position.z;
+      const dx = p.x - enemy.position.x;
+      const dz = p.z - enemy.position.z;
       const horizontalDistance = Math.sqrt(dx * dx + dz * dz);
       
       // Check vertical distance (Y axis)
-      const dy = Math.abs(projectile.position.y - enemy.position.y);
+      const dy = Math.abs(p.y - enemy.position.y);
       
       // Collision radius and height tolerance
       const collisionRadius = 1.0;
@@ -500,7 +714,7 @@ export class ProjectileSystem {
       const hitTop = (enemy as any).hitTop as number | undefined;
       if (hitTop !== undefined) {
         const feet = enemy.position.y - 1;
-        if (horizontalDistance < 0.8 && projectile.position.y > feet && projectile.position.y < feet + hitTop) return enemy;
+        if (horizontalDistance < 0.8 && p.y > feet && p.y < feet + hitTop) return enemy;
         continue;
       }
       
@@ -518,8 +732,25 @@ export class ProjectileSystem {
     if (projectile.entity) {
       this.entityManager.destroyEntity(projectile.entity.id);
     }
+    this.releaseRocket(projectile);
 
     this.playerProjectiles.splice(index, 1);
+  }
+
+  private releaseRocket(p: PlayerProjectile): void {
+    const r = p.rocket;
+    if (!r) return;
+    if (r.mesh) this.fx.releaseRocket(r.mesh);
+    r.sound?.stop();
+    r.mesh = null;
+    r.sound = null;
+  }
+
+  /** Rockets currently in flight (tests, debug). */
+  get rocketsInFlight(): number {
+    let n = 0;
+    for (const p of this.playerProjectiles) if (p.rocket) n++;
+    return n;
   }
 
   private removeEnemyProjectile(index: number): void {
@@ -537,6 +768,7 @@ export class ProjectileSystem {
   clear(): void {
     for (const p of this.playerProjectiles) {
       if (p.entity) this.entityManager.destroyEntity(p.entity.id);
+      this.releaseRocket(p);
     }
     this.playerProjectiles.length = 0;
     this.enemyProjectiles.length = 0;
@@ -547,6 +779,10 @@ export class ProjectileSystem {
   }
 
   createMuzzleFlash(position: THREE.Vector3, mode: 'primary' | 'secondary', weaponId?: string): void {
+    if (weaponId === ROCKET_LAUNCHER_ID) {
+      this.fx.rocketLaunch(position.x, position.y, position.z);
+      return;
+    }
     const style =
       weaponId === 'laser-gun' ? (mode === 'secondary' ? 'laserCharged' : 'laser')
       : weaponId === 'machinegun' ? (mode === 'secondary' ? 'launcher' : 'machinegun')

@@ -16,7 +16,11 @@ type SoundId =
   | 'pistol' | 'mg' | 'mgLauncher' | 'laser' | 'laserCharged'
   | 'dryFire' | 'magOut' | 'magIn' | 'rack' | 'cellOut' | 'cellIn' | 'equip'
   | 'shell' | 'impactWall' | 'impactRicochet' | 'impactFlesh' | 'impactEnergy'
-  | 'explosion' | 'enemySpit' | 'enemyBolt';
+  | 'explosion' | 'enemySpit' | 'enemyBolt'
+  | 'rocketLaunch' | 'rocketHiss' | 'rocketBoom' | 'rocketSlide' | 'rocketLoad' | 'rocketLatch';
+
+/** Length of the crossfade that makes the looping rocket hiss seamless. */
+const LOOP_FADE = 0.25;
 
 const SAMPLE_RATE = 44100;
 const VARIANTS = 4;
@@ -253,6 +257,85 @@ const RECIPES: Record<SoundId, { seconds: number; recipe: Recipe }> = {
       noise(ctx, out, 0.1, 1.8, 0.15, 'lowpass', 600, 0.5, v + 163, 0.1, 80);             // rumble tail
     },
   },
+  rocketLaunch: {
+    seconds: 1.6,
+    recipe: (ctx, out, v, r) => {
+      const sat = saturator(ctx, 2.2);
+      sat.connect(out);
+      tone(ctx, sat, 0, 0.32, 1.0, 'sine', 110 + r() * 15, 32, 0.004);                    // thump
+      noise(ctx, sat, 0, 0.12, 0.7, 'lowpass', 2200, 0.7, v + 191, 0.002, 300);           // tube pop
+      click(ctx, out, 0, 0.35, 1400, v + 192);                                              // latch release
+      noise(ctx, out, 0.01, 0.9, 0.45, 'bandpass', 900, 0.9, v + 193, 0.03, 3200);         // ignition whoosh (rising)
+      noise(ctx, out, 0.04, 1.4, 0.22, 'highpass', 2500, 0.6, v + 194, 0.08);              // rocket hiss leaving
+      noise(ctx, out, 0.05, 1.3, 0.14, 'lowpass', 500, 0.5, v + 195, 0.05, 90);            // backblast rumble
+    },
+  },
+  rocketHiss: {
+    seconds: 1.5 + LOOP_FADE,
+    recipe: (ctx, out, v) => {
+      // Steady motor roar: a constant level the whole buffer, looped with a crossfade
+      const g = ctx.createGain();
+      g.gain.value = 1;
+      g.connect(out);
+      for (const [type, f, q, gain] of [['bandpass', 1400, 0.8, 0.5], ['highpass', 4200, 0.6, 0.22], ['lowpass', 320, 0.7, 0.4]] as const) {
+        const src = ctx.createBufferSource();
+        src.buffer = noiseBuffer(ctx, 1.5 + LOOP_FADE + 0.05, v + 201 + f);
+        const fl = ctx.createBiquadFilter();
+        fl.type = type;
+        fl.frequency.value = f;
+        fl.Q.value = q;
+        const gg = ctx.createGain();
+        gg.gain.value = gain;
+        src.connect(fl).connect(gg).connect(g);
+        src.start(0);
+      }
+      // Slow flutter
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = 9;
+      const lg = ctx.createGain();
+      lg.gain.value = 0.18;
+      lfo.connect(lg).connect(g.gain);
+      lfo.start(0);
+    },
+  },
+  rocketBoom: {
+    seconds: 3.2,
+    recipe: (ctx, out, v) => {
+      const sat = saturator(ctx, 2.6);
+      sat.connect(out);
+      tone(ctx, sat, 0, 0.9, 1.0, 'sine', 70, 22, 0.004);                                  // sub boom
+      tone(ctx, sat, 0, 0.35, 0.6, 'triangle', 150, 40, 0.003);                            // body
+      noise(ctx, sat, 0, 1.3, 0.95, 'lowpass', 2400, 0.7, v + 211, 0.002, 110);           // blast
+      noise(ctx, out, 0, 0.09, 0.7, 'highpass', 2800, 0.7, v + 212);                       // crack
+      noise(ctx, out, 0.05, 0.5, 0.25, 'bandpass', 3200, 1.2, v + 213, 0.01, 900);         // debris sizzle
+      for (let i = 0; i < 6; i++) click(ctx, out, 0.25 + i * 0.13 + (v % 7) * 0.006, 0.08, 900 + i * 260, v + 214 + i); // debris patter
+      noise(ctx, out, 0.12, 3.0, 0.3, 'lowpass', 520, 0.5, v + 221, 0.15, 60);            // long rumble tail
+    },
+  },
+  rocketSlide: {
+    seconds: 0.4,
+    recipe: (ctx, out, v) => {
+      noise(ctx, out, 0, 0.28, 0.16, 'bandpass', 1500, 1.6, v + 231, 0.04, 900);           // rocket sliding into the tube
+      click(ctx, out, 0, 0.2, 1100, v + 232);
+    },
+  },
+  rocketLoad: {
+    seconds: 0.5,
+    recipe: (ctx, out, v) => {
+      tone(ctx, out, 0, 0.12, 0.6, 'sine', 210, 70, 0.002);                                 // heavy clunk
+      noise(ctx, out, 0, 0.1, 0.4, 'lowpass', 1400, 0.8, v + 241, 0.002);
+      click(ctx, out, 0.01, 0.45, 900, v + 242);
+      noise(ctx, out, 0.03, 0.3, 0.06, 'bandpass', 2600, 4, v + 243, 0.01);                 // metal ring
+    },
+  },
+  rocketLatch: {
+    seconds: 0.35,
+    recipe: (ctx, out, v) => {
+      click(ctx, out, 0, 0.45, 2000, v + 251);
+      click(ctx, out, 0.07, 0.35, 1500, v + 252);
+      tone(ctx, out, 0.12, 0.25, 0.08, 'sine', 1600, 2400, 0.01);                            // ready chirp
+    },
+  },
   enemySpit: {
     seconds: 0.4,
     recipe: (ctx, out, v) => {
@@ -295,6 +378,7 @@ export class WeaponSounds {
   private voices = 0;
   private ready = false;
   private lastPlayed = new Map<string, number>();
+  private listenerPos = new THREE.Vector3();
 
   constructor(ctx: AudioContext, out: AudioNode) {
     this.ctx = ctx;
@@ -316,11 +400,30 @@ export class WeaponSounds {
     await Promise.all(
       ids.map(async (id) => {
         const vs: AudioBuffer[] = [];
-        for (let v = 0; v < VARIANTS; v++) vs.push(await render(id, v));
+        const n = id === 'rocketHiss' ? 1 : VARIANTS;
+        for (let v = 0; v < n; v++) {
+          const b = await render(id, v);
+          vs.push(id === 'rocketHiss' ? this.makeLoop(b) : b);
+        }
         this.buffers.set(id, vs);
       })
     );
     this.ready = true;
+  }
+
+  /** Fold the tail onto the head (equal-power crossfade) so the buffer loops without a click. */
+  private makeLoop(src: AudioBuffer): AudioBuffer {
+    const fade = Math.floor(LOOP_FADE * src.sampleRate);
+    const len = src.length - fade;
+    const out = this.ctx.createBuffer(1, len, src.sampleRate);
+    const a = src.getChannelData(0);
+    const d = out.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = a[i];
+    for (let i = 0; i < fade; i++) {
+      const t = i / fade;
+      d[i] = a[i] * Math.sin(t * Math.PI / 2) + a[len + i] * Math.cos(t * Math.PI / 2);
+    }
+    return out;
   }
 
   /** Browsers start audio suspended; call from a user gesture. */
@@ -334,6 +437,7 @@ export class WeaponSounds {
     const f = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
     const u = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
     const t = this.ctx.currentTime;
+    this.listenerPos.copy(p);
     if (l.positionX) {
       l.positionX.setValueAtTime(p.x, t);
       l.positionY.setValueAtTime(p.y, t);
@@ -355,7 +459,7 @@ export class WeaponSounds {
    * Play a sound. With a position it is placed in 3D (panned and quieter with distance).
    * minGapMs stops the same sound stacking up within a few milliseconds.
    */
-  play(id: SoundId, opts: { volume?: number; position?: THREE.Vector3; delay?: number; pitch?: number; minGapMs?: number } = {}): void {
+  play(id: SoundId, opts: { volume?: number; position?: THREE.Vector3; delay?: number; pitch?: number; minGapMs?: number; refDistance?: number; rolloff?: number; lowpass?: number } = {}): void {
     if (!this.ready || this.voices >= MAX_VOICES || this.ctx.state !== 'running') return;
     const variants = this.buffers.get(id);
     if (!variants) return;
@@ -373,13 +477,20 @@ export class WeaponSounds {
     g.gain.value = (opts.volume ?? 1) * (0.9 + Math.random() * 0.2);
 
     let node: AudioNode = src.connect(g);
+    if (opts.lowpass && opts.lowpass < 18000) {
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = opts.lowpass;
+      lp.Q.value = 0.5;
+      node = node.connect(lp);
+    }
     if (opts.position) {
       const pan = this.ctx.createPanner();
       pan.panningModel = 'equalpower';
       pan.distanceModel = 'inverse';
-      pan.refDistance = 3;
+      pan.refDistance = opts.refDistance ?? 3;
       pan.maxDistance = 120;
-      pan.rolloffFactor = 1.1;
+      pan.rolloffFactor = opts.rolloff ?? 1.1;
       pan.positionX.value = opts.position.x;
       pan.positionY.value = opts.position.y;
       pan.positionZ.value = opts.position.z;
@@ -398,6 +509,10 @@ export class WeaponSounds {
   // ---- Game-facing helpers --------------------------------------------------
 
   shot(weaponId: string | undefined, mode: 'primary' | 'secondary'): void {
+    if (weaponId === 'rocket-launcher') {
+      this.play('rocketLaunch', { volume: 1.0 });
+      return;
+    }
     if (weaponId === 'laser-gun') {
       this.play(mode === 'secondary' ? 'laserCharged' : 'laser', { volume: mode === 'secondary' ? 0.9 : 0.6 });
       return;
@@ -422,6 +537,12 @@ export class WeaponSounds {
   /** Reload sequence timed to the reload length (seconds). */
   reload(weaponId: string | undefined, durationSeconds: number): void {
     const d = durationSeconds;
+    if (weaponId === 'rocket-launcher') {
+      this.play('rocketSlide', { volume: 1.4, delay: d * 0.5 });
+      this.play('rocketLoad', { volume: 1.7, delay: d * 0.72 });
+      this.play('rocketLatch', { volume: 1.4, delay: d * 0.84 });
+      return;
+    }
     if (weaponId === 'laser-gun') {
       this.play('cellOut', { volume: 1.2, delay: d * 0.15 });
       this.play('cellIn', { volume: 1.2, delay: d * 0.6 });
@@ -444,6 +565,69 @@ export class WeaponSounds {
 
   explosion(position: THREE.Vector3): void {
     this.play('explosion', { volume: 1.0, position });
+  }
+
+  /**
+   * Rocket blast: layered boom, quieter and duller with distance (a low-pass that
+   * closes as it gets further away) and arriving late at the speed of sound.
+   */
+  rocketExplosion(position: THREE.Vector3): void {
+    const d = position.distanceTo(this.listenerPos);
+    const lowpass = Math.max(500, 18000 * Math.exp(-d / 22));
+    const delay = Math.min(0.2, d / 343);
+    this.play('rocketBoom', { volume: 1.25, position, refDistance: 9, rolloff: 0.85, lowpass, delay });
+    if (d < 14) this.play('explosion', { volume: 0.6, position, refDistance: 6, delay }); // extra close-up crack
+  }
+
+  /** Looping 3D motor hiss that follows a rocket; stop() fades it out. */
+  rocketFlight(position: THREE.Vector3): { update(p: THREE.Vector3): void; stop(): void } | null {
+    if (!this.ready || this.voices >= MAX_VOICES || this.ctx.state !== 'running') return null;
+    const buf = this.buffers.get('rocketHiss')?.[0];
+    if (!buf) return null;
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    src.playbackRate.value = 0.95 + Math.random() * 0.1;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.75, ctx.currentTime + 0.08);
+    const pan = ctx.createPanner();
+    pan.panningModel = 'equalpower';
+    pan.distanceModel = 'inverse';
+    pan.refDistance = 4;
+    pan.maxDistance = 120;
+    pan.rolloffFactor = 1.2;
+    pan.positionX.value = position.x;
+    pan.positionY.value = position.y;
+    pan.positionZ.value = position.z;
+    src.connect(g).connect(pan).connect(this.out);
+    this.voices++;
+    let stopped = false;
+    src.onended = () => {
+      this.voices--;
+      src.disconnect();
+      pan.disconnect();
+    };
+    src.start();
+    return {
+      update: (p) => {
+        if (stopped) return;
+        const t = ctx.currentTime;
+        pan.positionX.setTargetAtTime(p.x, t, 0.02);
+        pan.positionY.setTargetAtTime(p.y, t, 0.02);
+        pan.positionZ.setTargetAtTime(p.z, t, 0.02);
+      },
+      stop: () => {
+        if (stopped) return;
+        stopped = true;
+        const t = ctx.currentTime;
+        g.gain.cancelScheduledValues(t);
+        g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+        src.stop(t + 0.08);
+      },
+    };
   }
 
   enemyShot(color: number, position: THREE.Vector3): void {

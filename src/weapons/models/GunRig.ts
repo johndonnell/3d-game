@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import type { HandRig, HandPlace, HandPose } from './Hands';
+import type { ReloadPhases } from '../ViewModelAnimation';
 
 export interface GunRig {
   id: string;
@@ -67,6 +68,17 @@ export interface GunRig {
 
   recoil: { back: number; climb: number; roll: number };
   flash: { color: THREE.Color; scale: number; light: number; laser: boolean };
+
+  /** Reload timing for this gun (default: the shared magazine timeline). */
+  reloadPhases?: ReloadPhases;
+  /**
+   * The "magazine" is a round loaded by hand (rocket): it waits at the pouch from the
+   * start of the reload, so the hand fetches a fresh one instead of pulling one out.
+   * It is hidden while the gun is empty and not being loaded.
+   */
+  loadFromPouch?: boolean;
+  /** Camera-space punch for the world camera when this gun fires (radians/s). */
+  cameraKick?: number;
 
   /** Per-gun extra animation (laser coils, heat). */
   tick?: (dt: number, state: { fireHeat: number; reload: number; time: number }) => void;

@@ -25,10 +25,37 @@ export class HealthComponent extends BaseComponent {
     this.invincible = invincible;
   }
 
+  /** Shield (armor) regen: wait this long after the last hit, then refill */
+  shieldRegenDelay = 5;
+  /** armor points per second while regenerating (full 100 in ~2.5 s) */
+  shieldRegenRate = 40;
+  /** false for enemies; the player turns it on */
+  shieldRegen = false;
+  /** seconds since the last hit that did any damage (armor or health) */
+  timeSinceHit = Infinity;
+  /** true on frames where the shield is refilling (HUD glow) */
+  regenerating = false;
+
+  /**
+   * Advance the shield regen clock. Call once per frame.
+   * Returns true while the shield is refilling.
+   */
+  updateShield(dt: number): boolean {
+    this.timeSinceHit += dt;
+    this.regenerating = false;
+    if (!this.shieldRegen || this.health <= 0 || this.maxArmor <= 0) return false;
+    if (this.timeSinceHit < this.shieldRegenDelay || this.armor >= this.maxArmor) return false;
+    this.armor = Math.min(this.maxArmor, this.armor + this.shieldRegenRate * dt);
+    this.regenerating = true;
+    return true;
+  }
+
   takeDamage(amount: number): void {
     if (this.invincible || amount <= 0) {
       return;
     }
+    // Any hit restarts the regen wait
+    this.timeSinceHit = 0;
 
     // Armor absorbs damage first
     if (this.armor > 0) {
