@@ -10,47 +10,121 @@ export const easeInOut = (x: number): number => x * x * (3 - 2 * x);
 export const easeOut = (x: number): number => 1 - (1 - x) * (1 - x);
 export const easeIn = (x: number): number => x * x;
 
-/** Phase boundaries of a reload, as fractions of its duration. */
+/** Overshooting ease-out (back-out): peaks a little above 1 and settles at exactly 1. s = 0 is a plain cubic ease-out. */
+export const easeOutBack = (x: number, s = 1.2): number => {
+  const u = x - 1;
+  return 1 + (s + 1) * u * u * u + s * u * u;
+};
+/** Anticipate (small pull back), travel, then overshoot and settle. */
+export const anticipate = (x: number, s = 0.9): number =>
+  x < 0.5 ? 0.5 * (1 - easeOutBack(1 - 2 * x, s)) : 0.5 + 0.5 * easeOutBack(2 * x - 1, s);
+/** 0 -> 1 -> 0 bump over [a, b]. */
+const bump = (t: number, a: number, b: number): number => {
+  const s = seg(t, a, b);
+  return s > 0 && s < 1 ? Math.sin(s * Math.PI) : 0;
+};
+
+/**
+ * Phase boundaries of a reload, as fractions of its duration. The support hand
+ * leaves the grip, takes the magazine (or energy cell) out, swaps it, seats it,
+ * works the rack part (slide / bolt catch / cell twist) and goes back to the grip.
+ */
 export const RELOAD_PHASES = {
-  poseIn: [0.0, 0.16],
-  magOut: [0.1, 0.3],
-  handToMag: [0.16, 0.3],
-  magIn: [0.44, 0.66],
-  handBack: [0.66, 0.78],
-  rack: [0.7, 0.86],
-  poseOut: [0.84, 1.0],
+  poseIn: [0.0, 0.14],
+  release: [0.02, 0.08], // support fingers let go of the grip
+  reach: [0.03, 0.17], // hand: grip -> magazine
+  grab: [0.14, 0.2], // fingers close on the magazine
+  out: [0.2, 0.3], // magazine slides out of the well
+  away: [0.3, 0.42], // old magazine carried to the pouch
+  back: [0.46, 0.58], // new magazine carried to the well mouth
+  in: [0.58, 0.66], // slid into the well
+  seat: [0.66, 0.71], // palm push; the gun jolts
+  letGo: [0.7, 0.74], // fingers open off the magazine
+  toRack: [0.72, 0.8], // hand: magazine -> rack part
+  rackGrab: [0.77, 0.81],
+  rack: [0.81, 0.9], // pull back, then snap home from RACK_PEAK of the span
+  rackLetGo: [0.87, 0.9],
+  home: [0.88, 0.99], // hand: rack part -> grip
+  regrip: [0.94, 0.99],
+  poseOut: [0.86, 1.0],
 } as const;
+/** Fraction of the rack span spent pulling; the rest is the snap home. */
+export const RACK_PEAK = 0.6;
+
+/** What the support hand is attached to. */
+export type HandAnchor = 'grip' | 'mag' | 'rack';
+export type ReloadPhase = 'idle' | 'reach' | 'out' | 'swap' | 'in' | 'seat' | 'rack' | 'return';
 
 export interface ReloadFrame {
-  /** 0 = hip pose, 1 = full reload pose (gun rolled to show the mag well). */
+  /** 0 = hip pose, 1 = full reload pose (gun turned to show the mag well). */
   pose: number;
-  /** 0 = magazine seated, 1 = fully out of the gun. */
-  mag: number;
-  /** 0 = support hand at rest, 1 = support hand on the magazine. */
-  hand: number;
-  /** 0..1..0 slide / charging-handle pull. */
-  rack: number;
-  /** Short jolt when the new magazine seats. */
+  /** 0 = magazine seated, 1 = clear of the well (along the well axis). */
+  magSlide: number;
+  /** 0 = at the well mouth, 1 = stowed in the pouch (swap point). */
+  magAway: number;
+  /** 1 while the magazine is out of the gun. */
+  empty: number;
+  /** 0..1..0 push when the new magazine seats. */
   seat: number;
-  phase: 'idle' | 'mag-out' | 'mag-in' | 'rack' | 'finish';
+  /** Rack part travel 0..1..0: pull, then snap home. */
+  rack: number;
+  /** The hand's place on the rack part: follows the pull, then stays back while the part snaps home. */
+  handRack: number;
+  /** 1 while the bolt is held open, until the rack phase releases it. */
+  boltHeld: number;
+  /** 0..1..0 jolt when the rack part snaps home. */
+  snap: number;
+  /** Support-hand target between two anchors. blend overshoots 0..1 slightly (anticipation / overshoot). */
+  hand: { from: HandAnchor; to: HandAnchor; blend: number };
+  /** Support-hand fingers: 0 = open, 1 = closed on the part it holds. */
+  close: number;
+  phase: ReloadPhase;
 }
 
-/** Reload pose at normalised time t (0..1). t outside the range returns the idle frame. */
+function idleFrame(): ReloadFrame {
+  return {
+    pose: 0, magSlide: 0, magAway: 0, empty: 0, seat: 0, rack: 0, handRack: 0, boltHeld: 0, snap: 0,
+    hand: { from: 'grip', to: 'grip', blend: 0 }, close: 1, phase: 'idle',
+  };
+}
+
+/** Reload state at normalised time t (0..1). t outside the range returns the idle frame. */
 export function reloadFrame(t: number): ReloadFrame {
-  if (t <= 0 || t >= 1) return { pose: 0, mag: 0, hand: 0, rack: 0, seat: 0, phase: 'idle' };
+  if (!(t > 0 && t < 1)) return idleFrame();
   const P = RELOAD_PHASES;
   const pose = easeInOut(seg(t, P.poseIn[0], P.poseIn[1])) * (1 - easeInOut(seg(t, P.poseOut[0], P.poseOut[1])));
-  const out = easeIn(seg(t, P.magOut[0], P.magOut[1]));
-  const ins = easeOut(seg(t, P.magIn[0], P.magIn[1]));
-  const mag = t < P.magIn[0] ? out : 1 - ins;
-  const hand = easeInOut(seg(t, P.handToMag[0], P.handToMag[1])) * (1 - easeInOut(seg(t, P.handBack[0], P.handBack[1])));
+
+  const magSlide = t < P.in[0] ? easeIn(seg(t, P.out[0], P.out[1])) : 1 - easeOut(seg(t, P.in[0], P.in[1]));
+  const magAway = t < P.back[0]
+    ? easeInOut(seg(t, P.away[0], P.away[1]))
+    : 1 - easeInOut(seg(t, P.back[0], P.back[1]));
+  const empty = Math.max(magSlide, magAway > 0 ? 1 : 0);
+  const seat = bump(t, P.seat[0], P.seat[1]);
+
   const r = seg(t, P.rack[0], P.rack[1]);
-  // Fast pull, snap release
-  const rack = r < 0.55 ? easeOut(r / 0.55) : 1 - easeIn((r - 0.55) / 0.45);
-  const s = seg(t, P.magIn[1], P.magIn[1] + 0.06);
-  const seat = s > 0 && s < 1 ? Math.sin(s * Math.PI) : 0;
-  const phase = t < P.magIn[0] ? 'mag-out' : t < P.magIn[1] ? 'mag-in' : t < P.rack[1] ? 'rack' : 'finish';
-  return { pose, mag, hand, rack, seat, phase };
+  const pulling = r < RACK_PEAK;
+  const rack = r <= 0 || r >= 1 ? 0 : pulling ? easeOut(r / RACK_PEAK) : 1 - easeIn((r - RACK_PEAK) / (1 - RACK_PEAK));
+  const handRack = r <= 0 ? 0 : pulling ? easeOut(r / RACK_PEAK) : 1;
+  const peakT = P.rack[0] + (P.rack[1] - P.rack[0]) * RACK_PEAK;
+  const boltHeld = t < peakT ? 1 : 0;
+  const snap = bump(t, peakT, peakT + 0.06);
+
+  let hand: ReloadFrame['hand'];
+  if (t < P.toRack[0]) hand = { from: 'grip', to: 'mag', blend: anticipate(seg(t, P.reach[0], P.reach[1])) };
+  else if (t < P.home[0]) hand = { from: 'mag', to: 'rack', blend: anticipate(seg(t, P.toRack[0], P.toRack[1])) };
+  else hand = { from: 'rack', to: 'grip', blend: anticipate(seg(t, P.home[0], P.home[1])) };
+
+  let close: number;
+  if (t < P.grab[0]) close = 1 - easeInOut(seg(t, P.release[0], P.release[1]));
+  else if (t < P.letGo[0]) close = easeOut(seg(t, P.grab[0], P.grab[1]));
+  else if (t < P.rackGrab[0]) close = 1 - easeInOut(seg(t, P.letGo[0], P.letGo[1]));
+  else if (t < P.rackLetGo[0]) close = easeOut(seg(t, P.rackGrab[0], P.rackGrab[1]));
+  else if (t < P.regrip[0]) close = 1 - easeInOut(seg(t, P.rackLetGo[0], P.rackLetGo[1]));
+  else close = easeOut(seg(t, P.regrip[0], P.regrip[1]));
+
+  const phase: ReloadPhase = t < P.out[0] ? 'reach' : t < P.away[0] ? 'out' : t < P.in[0] ? 'swap'
+    : t < P.seat[0] ? 'in' : t < P.toRack[0] ? 'seat' : t < P.home[0] ? 'rack' : 'return';
+  return { pose, magSlide, magAway, empty, seat, rack, handRack, boltHeld, snap, hand, close, phase };
 }
 
 /**

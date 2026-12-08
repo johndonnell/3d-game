@@ -10,7 +10,8 @@ import * as THREE from 'three';
 import { buildPart, pc, profile, rbox, cylZ, P2 } from './WeaponGeometry';
 import { createVMMaterial } from './ViewModelMaterials';
 import { getMetalTexture, getPolymerTexture, getStippleTexture, getDecalTexture } from './WeaponTextures';
-import { buildHand } from './Hands';
+import { boxCollider } from './Hands';
+import { solveHands, spreadBase } from './GripSolver';
 import { GunRig, markRest } from './GunRig';
 
 let M: Record<string, THREE.Material> | null = null;
@@ -122,33 +123,34 @@ export class PistolModel {
     markRest(mag);
 
     // ---- Hands ----
-    const gripTilt = -0.2;
-    const handFrame = new THREE.Object3D();
-    handFrame.position.set(0, 0, 0.018);
-    handFrame.rotation.x = gripTilt;
-    handFrame.updateMatrix();
-    const inv = handFrame.matrix.clone().invert();
-    const triggerLocal = v3(0, -0.016, -0.036).applyMatrix4(inv);
-    const right = buildHand({
-      side: 1, gripR: 0.0165, gripD: 0.021,
-      fingerYs: [-0.036, -0.055, -0.074], trigger: triggerLocal, thumbY: -0.004,
-      wrist: v3(0.03, -0.075, 0.03), elbow: v3(0.11, -0.25, 0.36),
+    const rake = 0.18; // grip axis leans back at the bottom
+    const up = v3(0, Math.cos(rake), -Math.sin(rake));
+    const grip = boxCollider(v3(0, -0.062, 0.021), v3(0.0165, 0.043, 0.022), new THREE.Euler(-rake, 0, 0), 0.008);
+    const frameCol = boxCollider(v3(0, 0.0215, -0.058), v3(0.0145, 0.0255, 0.097), undefined, 0.004);
+    const guard = boxCollider(v3(0, -0.033, -0.04), v3(0.006, 0.0035, 0.025), undefined, 0.002);
+    const base = boxCollider(v3(0, -0.106, 0.028), v3(0.0158, 0.0062, 0.026), new THREE.Euler(-rake, 0, 0), 0.003);
+    const gun = [grip, frameCol, guard, base];
+    // The trigger hand's fingers, as the support hand feels them
+    const rightFingers = boxCollider(v3(0.0, -0.066, 0.016), v3(0.0215, 0.034, 0.027), new THREE.Euler(-rake, 0, 0), 0.012);
+    const magCols = [
+      boxCollider(v3(0, -0.106, 0.028), v3(0.0158, 0.0062, 0.026), new THREE.Euler(-rake, 0, 0), 0.003),
+      boxCollider(v3(0, -0.07, 0.022), v3(0.011, 0.04, 0.02), new THREE.Euler(-rake, 0, 0), 0.004),
+    ];
+    const hands = solveHands({
+      right: {
+        x: up.clone().negate(), y: v3(1, 0, 0.2), palm: v3(0.024, -0.041, 0.045), cols: gun,
+        trigger: v3(0, -0.016, -0.0396), pulled: v3(0, -0.0165, -0.0343), thumb: v3(-0.019, 0.004, 0.006),
+        base: spreadBase(),
+      },
+      left: {
+        x: up.clone().add(v3(0, 0, -0.15)), y: v3(-1, -0.1, 0.15), palm: v3(-0.03, -0.064, 0.016),
+        cols: [grip, frameCol, guard, rightFingers], thumb: v3(-0.0195, -0.008, -0.04), base: spreadBase(),
+      },
+      mag: { x: v3(0, 0.25, -1), y: v3(0, -1, 0), palm: v3(-0.012, -0.12, 0.028), cols: magCols },
+      rack: { x: v3(0, 0, 1), y: v3(-0.8, 0.6, 0), palm: v3(-0.016, 0.042, 0.012), cols: [frameCol] },
+      magObj: mag, rackObj: slide,
     });
-    right.position.copy(handFrame.position);
-    right.rotation.copy(handFrame.rotation);
-    root.add(right);
-
-    const leftHand = new THREE.Group();
-    const left = buildHand({
-      side: -1, gripR: 0.026, gripD: 0.03,
-      fingerYs: [-0.045, -0.064, -0.082], thumbY: 0.0,
-      wrist: v3(-0.05, -0.085, 0.025), elbow: v3(-0.16, -0.27, 0.34),
-    });
-    leftHand.add(left);
-    leftHand.position.copy(handFrame.position);
-    leftHand.rotation.copy(handFrame.rotation);
-    root.add(leftHand);
-    markRest(leftHand);
+    root.add(hands.rightHand.root, hands.leftHand.root);
 
     const muzzle = new THREE.Object3D();
     muzzle.position.set(0, 0.028, -0.158);
@@ -160,13 +162,14 @@ export class PistolModel {
     return {
       id: 'pistol', root,
       hipPos: v3(0.085, -0.098, -0.3), hipRot: new THREE.Euler(0.02, 0.035, 0.0, 'YXZ'),
-      reloadRot: new THREE.Euler(0.12, 0.3, -0.75, 'YXZ'), reloadPos: v3(-0.03, 0.05, -0.025),
+      reloadRot: new THREE.Euler(0.22, 0.2, -0.62, 'YXZ'), reloadPos: v3(-0.03, 0.055, -0.04),
       muzzle, eject,
       cycler: slide, cycleTravel: 0.028, cycleTime: 0.09,
       trigger, hammer, dustCover: null,
-      mag, magOut: v3(0, -0.12, 0.03), magOutRot: new THREE.Euler(-0.5, 0, 0.3),
-      rack: slide, rackTravel: 0.03,
-      leftHand, leftHandOnMag: v3(0, -0.03, 0.0),
+      mag, magOut: v3(0, -0.085, 0.016), magOutRot: new THREE.Euler(0, 0, 0),
+      magStow: v3(-0.09, -0.1, 0.06), magStowRot: new THREE.Euler(-0.4, 0.3, 0.9),
+      rack: slide, rackAxis: v3(0, 0, 0.03), rackRot: new THREE.Euler(), rackHeld: false, boltLock: false,
+      ...hands,
       recoil: { back: 0.035, climb: 0.2, roll: 0.05 },
       flash: { color: new THREE.Color(1.0, 0.78, 0.45), scale: 0.085, light: 3, laser: false },
     };

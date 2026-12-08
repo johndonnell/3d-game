@@ -16,8 +16,22 @@ import { ViewModelRenderer } from './ViewModelRenderer';
 import { createVMMaterial } from './models/ViewModelMaterials';
 import { getMuzzleFlashTexture, getGlowTexture } from './models/WeaponTextures';
 import {
-  ReloadTimer, SwitchState, Spring, stepSpring, damp, reloadFrame, clamp01, easeOut, easeInOut,
+  ReloadTimer, SwitchState, Spring, stepSpring, damp, reloadFrame, clamp01, easeOut, easeInOut, ReloadFrame, HandAnchor,
 } from './ViewModelAnimation';
+import { HandPose, OPEN_POSE, THUMB_F, lerpPose, newPose, poseIdx } from './models/Hands';
+import type { Hold } from './models/GripSolver';
+
+/** Shoulders in viewmodel camera space (off-screen, behind and below the camera). */
+const SHOULDER_R = new THREE.Vector3(0.2, -0.5, 0.2);
+const SHOULDER_L = new THREE.Vector3(-0.22, -0.5, 0.14);
+/** Gun-space bulge added to the support hand's path between anchors (down, left, toward the camera). */
+const HAND_ARC = new THREE.Vector3(-0.012, -0.022, 0.014);
+const ONE = new THREE.Vector3(1, 1, 1);
+const tmpM = new THREE.Matrix4();
+const tmpM2 = new THREE.Matrix4();
+const tmpQ = new THREE.Quaternion();
+const tmpS = new THREE.Vector3();
+const tmpE2 = new THREE.Euler();
 
 interface Shell {
   mesh: THREE.Mesh;
@@ -64,6 +78,10 @@ export class WeaponModel {
   private lastTime = 0;
   private reloadTimer = new ReloadTimer();
   private switcher = new SwitchState();
+  private rPose: HandPose = newPose();
+  private lPose: HandPose = newPose();
+  private holdA = { pos: new THREE.Vector3(), quat: new THREE.Quaternion() };
+  private holdB = { pos: new THREE.Vector3(), quat: new THREE.Quaternion() };
 
   private flashSprite: THREE.Sprite;
   private flashCore: THREE.Sprite;
@@ -105,7 +123,7 @@ export class WeaponModel {
     this.cycleT = 1;
     this.triggerPull = 0;
     this.dustOpen = 0;
-    for (const o of [rig.cycler, rig.rack, rig.trigger, rig.hammer, rig.dustCover, rig.mag, rig.leftHand]) {
+    for (const o of [rig.cycler, rig.rack, rig.trigger, rig.hammer, rig.dustCover, rig.mag]) {
       if (!o) continue;
       o.position.copy(restPos(o));
       o.rotation.copy(restRot(o));
@@ -237,12 +255,16 @@ export class WeaponModel {
     // ---- Moving parts ----
     const c = this.cycleT;
     const cycle = c >= 1 ? 0 : c < 0.35 ? easeOut(c / 0.35) : 1 - easeInOut((c - 0.35) / 0.65);
+    const rackK = rig.rackHeld ? rf.handRack : rf.rack;
     if (rig.cycler) {
-      const rackOffset = rig.rack === rig.cycler ? rf.rack * rig.rackTravel : 0;
-      rig.cycler.position.z = restPos(rig.cycler).z + Math.max(cycle * rig.cycleTravel, rackOffset);
+      const rackOffset = rig.rack === rig.cycler ? rf.rack * rig.rackAxis.z : 0;
+      const held = rig.boltLock ? rf.boltHeld * rig.cycleTravel : 0;
+      rig.cycler.position.z = restPos(rig.cycler).z + Math.max(cycle * rig.cycleTravel, rackOffset, held);
     }
-    if (rig.rack && rig.rack !== rig.cycler) {
-      rig.rack.position.z = restPos(rig.rack).z + rf.rack * rig.rackTravel;
+    if (rig.rack && rig.rack !== rig.cycler && rig.rack !== rig.mag) {
+      const rr = restRot(rig.rack);
+      rig.rack.position.copy(restPos(rig.rack)).addScaledVector(rig.rackAxis, rackK);
+      rig.rack.rotation.set(rr.x + rig.rackRot.x * rackK, rr.y + rig.rackRot.y * rackK, rr.z + rig.rackRot.z * rackK);
     }
     if (rig.trigger) rig.trigger.rotation.x = restRot(rig.trigger).x - 0.35 * this.triggerPull;
     if (rig.hammer) {
@@ -255,13 +277,16 @@ export class WeaponModel {
     }
     const magRest = restPos(rig.mag);
     const magRot = restRot(rig.mag);
-    rig.mag.position.copy(magRest).addScaledVector(rig.magOut, rf.mag);
+    const twist = rig.rack === rig.mag ? rackK : 0;
+    rig.mag.position.copy(magRest).addScaledVector(rig.magOut, rf.magSlide).addScaledVector(rig.magStow, rf.magAway);
     rig.mag.rotation.set(
-      magRot.x + rig.magOutRot.x * rf.mag, magRot.y + rig.magOutRot.y * rf.mag, magRot.z + rig.magOutRot.z * rf.mag
+      magRot.x + rig.magOutRot.x * rf.magSlide + rig.magStowRot.x * rf.magAway + rig.rackRot.x * twist,
+      magRot.y + rig.magOutRot.y * rf.magSlide + rig.magStowRot.y * rf.magAway + rig.rackRot.y * twist,
+      magRot.z + rig.magOutRot.z * rf.magSlide + rig.magStowRot.z * rf.magAway + rig.rackRot.z * twist
     );
-    const handRest = restPos(rig.leftHand);
-    rig.leftHand.position.copy(handRest).lerp(tmpV.copy(rig.mag.position).sub(magRest).add(handRest).add(rig.leftHandOnMag), rf.hand * (rig.handReach ?? 1));
-    rig.tick?.(dt, { fireHeat: this.heat, reload: rf.mag, time: this.time });
+    rig.mag.updateMatrix();
+    this.poseHands(rig, rf);
+    rig.tick?.(dt, { fireHeat: this.heat, reload: rf.empty, time: this.time });
 
     // Muzzle flash + light
     (this.flashSprite.material as THREE.SpriteMaterial).opacity = this.flash;
@@ -281,15 +306,78 @@ export class WeaponModel {
     rig.root.position.set(
       rig.hipPos.x + rig.reloadPos.x * pose + bx + this.sway.x * 0.06 - 0.02 * this.sprint + 0.03 * lower,
       rig.hipPos.y + rig.reloadPos.y * pose + by + breathe * 0.0012 + this.sway.y * 0.06 - 0.03 * this.sprint - 0.16 * lower + rf.seat * 0.006,
-      rig.hipPos.z + rig.reloadPos.z * pose + this.back.x + 0.02 * this.sprint
+      rig.hipPos.z + rig.reloadPos.z * pose + this.back.x + 0.02 * this.sprint + rf.handRack * pose * 0.006 - rf.snap * 0.004
     );
     tmpE.set(
-      rig.hipRot.x + rig.reloadRot.x * pose + this.climb.x + this.sway.y + breathe * 0.004 - 0.3 * this.sprint - 0.7 * lower + rf.seat * 0.06,
+      rig.hipRot.x + rig.reloadRot.x * pose + this.climb.x + this.sway.y + breathe * 0.004 - 0.3 * this.sprint - 0.7 * lower + rf.seat * 0.06 + rf.snap * 0.035,
       rig.hipRot.y + rig.reloadRot.y * pose + this.sway.x + 0.55 * this.sprint,
       rig.hipRot.z + rig.reloadRot.z * pose + this.roll.x - this.sway.x * 0.5 + bx * 2 + 0.35 * this.sprint + 0.25 * lower,
       'YXZ'
     );
     rig.root.quaternion.setFromEuler(tmpE);
+
+    // Forearms aim at fixed shoulders, so gun motion (recoil, sway, reload) bends the wrists
+    rig.root.updateMatrixWorld(true);
+    rig.rightHand.aimForearm(SHOULDER_R);
+    rig.leftHand.aimForearm(SHOULDER_L);
+  }
+
+  /** Trigger finger, support-hand target along the reload track, finger closure and idle micro-motion. */
+  private poseHands(rig: GunRig, rf: ReloadFrame): void {
+    const t = this.time;
+    // Trigger hand: wrapped grip, index follows the trigger; fingers breathe a little (only ever relaxing off the grip)
+    lerpPose(this.rPose, rig.rightGrip.pose, rig.rightPull, easeOut(this.triggerPull));
+    for (let f = 0; f < 4; f++) {
+      const relax = (0.5 + 0.5 * Math.sin(t * 1.1 + f * 1.7)) * (f === 0 ? 0.05 * (1 - this.triggerPull) : 0.012);
+      this.rPose[poseIdx(f, 1)] -= relax;
+      this.rPose[poseIdx(f, 2)] -= relax * 0.6;
+    }
+    this.rPose[poseIdx(THUMB_F, 2)] -= (0.5 + 0.5 * Math.sin(t * 0.7)) * 0.04;
+    rig.rightHand.setPose(this.rPose);
+
+    // Support hand: blend between the two anchors of the current reload step
+    const b = rf.hand.blend;
+    const from = this.anchorHold(rig, rf.hand.from, rf.handRack, this.holdA);
+    const to = this.anchorHold(rig, rf.hand.to, rf.handRack, this.holdB);
+    const hand = rig.leftHand.root;
+    hand.position.copy(this.holdA.pos).lerp(this.holdB.pos, b);
+    if (rf.hand.from !== rf.hand.to) {
+      // Travel on a slight arc out of the gun's way
+      hand.position.addScaledVector(HAND_ARC, Math.sin(Math.PI * clamp01(b)));
+    }
+    hand.quaternion.copy(this.holdA.quat).slerp(this.holdB.quat, clamp01(b));
+    const part = b < 0.5 ? from : to;
+    lerpPose(this.lPose, OPEN_POSE, part, rf.close);
+    const idle = rf.phase === 'idle' ? 1 : 0;
+    for (let f = 0; f < 4; f++) {
+      const relax = (0.5 + 0.5 * Math.sin(t * 0.9 + f * 2.3)) * 0.015 * idle;
+      this.lPose[poseIdx(f, 1)] -= relax;
+      this.lPose[poseIdx(f, 2)] -= relax;
+    }
+    rig.leftHand.setPose(this.lPose);
+  }
+
+  /** The support hand's gun-space placement for an anchor; returns that hold's finger pose. */
+  private anchorHold(rig: GunRig, a: HandAnchor, handRack: number, out: { pos: THREE.Vector3; quat: THREE.Quaternion }): HandPose {
+    let hold: Hold;
+    if (a === 'grip' || (a === 'rack' && !rig.rack)) {
+      out.pos.copy(rig.leftGrip.pos);
+      out.quat.copy(rig.leftGrip.quat);
+      return rig.leftGrip.pose;
+    }
+    if (a === 'mag') {
+      hold = rig.leftOnMag;
+      tmpM.copy(rig.mag.matrix);
+    } else {
+      hold = rig.leftOnRack;
+      const o = rig.rack!;
+      const rr = restRot(o);
+      tmpE2.set(rr.x + rig.rackRot.x * handRack, rr.y + rig.rackRot.y * handRack, rr.z + rig.rackRot.z * handRack);
+      tmpM.compose(tmpV.copy(restPos(o)).addScaledVector(rig.rackAxis, handRack), tmpQ.setFromEuler(tmpE2), ONE);
+    }
+    tmpM2.compose(hold.pos, hold.quat, ONE);
+    tmpM.multiply(tmpM2).decompose(out.pos, out.quat, tmpS);
+    return hold.pose;
   }
 
   private spawnShell(): void {
