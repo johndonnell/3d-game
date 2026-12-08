@@ -178,7 +178,8 @@ export class GameEngine {
         ai.requestPathToPlayer(this.player.position);
       }
 
-      // Store AI
+      // Store AI (bugs see the shared list so they keep apart)
+      ai.neighbors = this.enemyAIs;
       this.enemyAIs.push(ai);
     }
 
@@ -619,6 +620,10 @@ export class GameEngine {
           if (ai.enemyType === 'GRUNT' && (ai.entity as any).mesh) {
             triggerAttack((ai.entity as any).mesh);
           }
+        }
+        // Spread shots: the other pellets of the volley
+        for (const extra of ai.takeExtraProjectiles()) {
+          this.projectileSystem.addEnemyProjectile(extra);
         }
 
         // Update enemy mesh position

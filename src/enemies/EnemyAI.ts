@@ -13,6 +13,9 @@ import { SurfaceAdhesion } from '../wallcrawling/SurfaceAdhesion';
 import { TransitionController } from '../wallcrawling/TransitionController';
 import { HeadController } from '../wallcrawling/HeadController';
 import { PathfindingSystem } from '../wallcrawling/PathfindingSystem';
+import {
+  Personality, rollPersonality, separation, steer, nextCooldown, shotPlan, Vec2,
+} from './GruntTactics';
 
 export interface EnemyProjectile {
   position: THREE.Vector3;
@@ -27,7 +30,23 @@ export class EnemyAI {
   entity: Entity;
   config: EnemyConfig;
   enemyType: EnemyType;
-  private lastAttackTime: number;
+  /** Movement + attack personality (chase enemies only) */
+  personality: Personality | null = null;
+  /** Shared list of all live AIs, set by the engine, used to keep bugs apart */
+  neighbors: EnemyAI[] | null = null;
+  private clock = 0;
+  private nextAttackAt: number;
+  private burstLeft = 0;
+  private burstAt = 0;
+  private extraShots: EnemyProjectile[] = [];
+  private moveVel = new THREE.Vector3();
+  private lastPlayerPos: THREE.Vector3 | null = null;
+  private playerVel = new THREE.Vector3();
+  private stuckTime = 0;
+  private detourTime = 0;
+  private detour = new THREE.Vector3();
+  private tieBreak = Math.random() * Math.PI * 2;
+  private static readonly sepScratch: Vec2[] = [];
   /** Where to shoot (set by the engine: the player's upper chest). Falls back to playerPosition. */
   aimTarget: THREE.Vector3 | null = null;
   private movementTimer: number;
@@ -53,8 +72,12 @@ export class EnemyAI {
     this.entity = entity;
     this.config = config;
     this.enemyType = enemyType;
-    this.lastAttackTime = 0;
-    this.movementTimer = 0;
+    if (config.movementPattern === 'chase') {
+      this.personality = rollPersonality(config.attackRange);
+    }
+    // Stagger the first shot so a room of bugs never volleys in sync
+    this.nextAttackAt = Math.random() * config.attackCooldown * 1.5;
+    this.movementTimer = Math.random() * 10;
     this.movementDirection = new THREE.Vector3(1, 0, 0);
     this.spawnPosition = entity.position.clone();
 
@@ -92,8 +115,24 @@ export class EnemyAI {
   }
 
   update(deltaTime: number, playerPosition: THREE.Vector3): EnemyProjectile | null {
+    this.clock += deltaTime;
+    // Track player velocity (for bugs that lead their shots)
+    if (this.lastPlayerPos && deltaTime > 0) {
+      const v = playerPosition.clone().sub(this.lastPlayerPos).divideScalar(deltaTime);
+      if (v.lengthSq() < 900) this.playerVel.lerp(v, Math.min(1, deltaTime * 8)); // ignore teleports
+    }
+    (this.lastPlayerPos ??= new THREE.Vector3()).copy(playerPosition);
+
     // Fallback to original movement (wall-crawling disabled for now)
     this.updateMovement(deltaTime, playerPosition);
+
+    // Finish a burst already in progress
+    if (this.burstLeft > 0 && this.clock >= this.burstAt) {
+      const shot = this.fire(playerPosition);
+      this.burstLeft = shot ? this.burstLeft - 1 : 0;
+      this.burstAt = this.clock + shotPlan('burst').gap;
+      if (shot) return shot;
+    }
 
     // Check if player is in attack range
     const distanceToPlayer = this.entity.position.distanceTo(playerPosition);
@@ -104,6 +143,14 @@ export class EnemyAI {
     }
 
     return null;
+  }
+
+  /** Extra pellets from a spread shot this frame (engine adds these too). */
+  takeExtraProjectiles(): EnemyProjectile[] {
+    if (this.extraShots.length === 0) return this.extraShots;
+    const out = this.extraShots;
+    this.extraShots = [];
+    return out;
   }
 
   /**
@@ -260,105 +307,97 @@ export class EnemyAI {
         break;
 
       case 'chase':
-        // Swarm behavior - move towards player with some variation
-        const distanceToPlayer = this.entity.position.distanceTo(playerPosition);
-        const minDistance = this.config.attackRange * 0.7; // Stay at 70% of attack range
-
-        // Only move closer if outside minimum distance
-        if (distanceToPlayer > minDistance) {
-          const direction = new THREE.Vector3()
-            .subVectors(playerPosition, this.entity.position)
-            .normalize();
-          direction.y = 0; // Don't move vertically
-
-          // Add some sinusoidal movement for insect-like swarming
-          // Use position as seed for variation
-          const seed = this.entity.position.x + this.entity.position.z;
-          const swarmOffset = new THREE.Vector3(
-            Math.sin(this.movementTimer * 3 + seed) * 0.3,
-            0,
-            Math.cos(this.movementTimer * 3 + seed) * 0.3
-          );
-
-          direction.add(swarmOffset).normalize();
-
-          // Calculate new position
-          const movement = direction.clone().multiplyScalar(this.config.moveSpeed * deltaTime);
-          const newPosition = this.entity.position.clone().add(movement);
-
-          // Check collision separately for X and Z to allow sliding along walls
-          const enemyRadius = 0.5;
-
-          // Test X movement
-          const testX = this.entity.position.clone();
-          testX.x = newPosition.x;
-          if (!this.isPositionBlocked(testX, enemyRadius)) {
-            this.entity.position.x = newPosition.x;
-          }
-
-          // Test Z movement
-          const testZ = this.entity.position.clone();
-          testZ.z = newPosition.z;
-          if (!this.isPositionBlocked(testZ, enemyRadius)) {
-            this.entity.position.z = newPosition.z;
-          }
-        } else {
-          // Within attack range - strafe around the player instead of approaching
-          const strafeAngle = this.movementTimer * 2 + (this.entity.position.x + this.entity.position.z);
-          const strafeDirection = new THREE.Vector3(
-            Math.cos(strafeAngle),
-            0,
-            Math.sin(strafeAngle)
-          ).normalize();
-
-          // Calculate new strafe position
-          const strafeMovement = strafeDirection.clone().multiplyScalar(this.config.moveSpeed * 0.5 * deltaTime);
-          const newStrafePosition = this.entity.position.clone().add(strafeMovement);
-
-          // Check collision for strafe movement
-          const enemyRadius = 0.5;
-
-          // Test X movement
-          const testStrafeX = this.entity.position.clone();
-          testStrafeX.x = newStrafePosition.x;
-          if (!this.isPositionBlocked(testStrafeX, enemyRadius)) {
-            this.entity.position.x = newStrafePosition.x;
-          }
-
-          // Test Z movement
-          const testStrafeZ = this.entity.position.clone();
-          testStrafeZ.z = newStrafePosition.z;
-          if (!this.isPositionBlocked(testStrafeZ, enemyRadius)) {
-            this.entity.position.z = newStrafePosition.z;
-          }
-        }
-
-        // Make the grunt face the player
-        // Model's forward is -Z (head facing -Z), so we rotate to point -Z toward player
-        if (this.model) {
-          const lookDirection = new THREE.Vector3()
-            .subVectors(playerPosition, this.entity.position);
-          lookDirection.y = 0;
-
-          if (lookDirection.length() > 0.01) {
-            // atan2(x, z) gives angle from +Z; we want -Z to face player, so no +PI offset
-            const targetRotation = Math.atan2(lookDirection.x, lookDirection.z);
-            this.model.rotation.y = targetRotation;
-          }
-        }
+        this.updateTactics(deltaTime, playerPosition);
         break;
     }
   }
 
-  private tryAttack(playerPosition: THREE.Vector3): EnemyProjectile | null {
-    const now = performance.now();
-    const timeSinceLastAttack = (now - this.lastAttackTime) / 1000;
+  /** Personality-driven swarm movement: hold range, orbit, weave, keep apart, unstick. */
+  private updateTactics(deltaTime: number, playerPosition: THREE.Vector3): void {
+    const p = this.personality!;
+    const pos = this.entity.position;
+    const toPlayer = { x: playerPosition.x - pos.x, z: playerPosition.z - pos.z };
 
-    if (timeSinceLastAttack < this.config.attackCooldown) {
+    // Neighbours within reach (cheap: 65 bugs max)
+    const others = EnemyAI.sepScratch;
+    others.length = 0;
+    if (this.neighbors) {
+      for (const n of this.neighbors) {
+        if (n === this) continue;
+        const np = n.entity.position;
+        if (Math.abs(np.x - pos.x) < 3 && Math.abs(np.z - pos.z) < 3) others.push({ x: np.x, z: np.z });
+      }
+    }
+    const sep = separation({ x: pos.x, z: pos.z }, others, this.tieBreak);
+    const want = steer(p, this.clock, toPlayer, sep);
+    const desired = new THREE.Vector3(want.x, 0, want.z);
+
+    // Stuck on a wall or another bug: take a sideways detour for a moment
+    if (this.detourTime > 0) {
+      this.detourTime -= deltaTime;
+      desired.copy(this.detour);
+    }
+
+    const speed = this.config.moveSpeed * p.speedMul;
+    // Smooth acceleration so they turn like animals, not snap like cursors
+    desired.multiplyScalar(speed);
+    this.moveVel.lerp(desired, Math.min(1, deltaTime * 6));
+
+    const step = this.moveVel.clone().multiplyScalar(deltaTime);
+    const before = pos.clone();
+    const enemyRadius = 0.5;
+
+    const testX = pos.clone();
+    testX.x += step.x;
+    if (!this.isPositionBlocked(testX, enemyRadius)) pos.x = testX.x;
+    else this.moveVel.x *= -0.3;
+
+    const testZ = pos.clone();
+    testZ.z += step.z;
+    if (!this.isPositionBlocked(testZ, enemyRadius)) pos.z = testZ.z;
+    else this.moveVel.z *= -0.3;
+
+    const expected = step.length();
+    const moved = Math.hypot(pos.x - before.x, pos.z - before.z);
+    if (expected > speed * deltaTime * 0.3 && moved < expected * 0.3) {
+      this.stuckTime += deltaTime;
+    } else {
+      this.stuckTime = Math.max(0, this.stuckTime - deltaTime);
+    }
+    if (this.stuckTime > 0.5 && this.detourTime <= 0) {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const base = desired.lengthSq() > 1e-6 ? desired.clone().normalize() : new THREE.Vector3(1, 0, 0);
+      this.detour.set(-base.z * side, 0, base.x * side).addScaledVector(base, -0.3).normalize();
+      this.detourTime = 0.6 + Math.random() * 0.6;
+      this.stuckTime = 0;
+      p.orbitDir *= -1;
+    }
+  }
+
+  private tryAttack(playerPosition: THREE.Vector3): EnemyProjectile | null {
+    if (this.clock < this.nextAttackAt || this.burstLeft > 0) {
       return null;
     }
 
-    const target = this.aimTarget ?? playerPosition;
+    const shot = this.fire(playerPosition);
+    if (!shot) return null; // no line of sight: try again next frame
+
+    const p = this.personality;
+    this.nextAttackAt = this.clock + (p
+      ? nextCooldown(p, this.config.attackCooldown)
+      : this.config.attackCooldown);
+    if (p && p.attack === 'burst') {
+      const plan = shotPlan('burst');
+      this.burstLeft = plan.shots - 1;
+      this.burstAt = this.clock + plan.gap;
+    }
+    return shot;
+  }
+
+  /** Fire one shot (or a spread volley) now. Null when cover blocks the view. */
+  private fire(playerPosition: THREE.Vector3): EnemyProjectile | null {
+    const p = this.personality;
+    const target = (this.aimTarget ?? playerPosition).clone();
 
     // Hold fire without a clear line of sight: cover works both ways
     if (this.scene) {
@@ -368,23 +407,37 @@ export class EnemyAI {
       }
     }
 
-    this.lastAttackTime = now;
+    const speed = this.config.projectileSpeed * (p ? p.projectileSpeedMul : 1);
+    if (p && p.attack === 'lead') {
+      // Aim where the player will be when the shot arrives (capped, so it stays dodgeable)
+      const t = Math.min(1.2, this.entity.position.distanceTo(target) / speed);
+      target.addScaledVector(this.playerVel, t * 0.85);
+    }
 
-    // Calculate direction to player
-    const direction = new THREE.Vector3()
-      .subVectors(target, this.entity.position)
-      .normalize();
+    const direction = new THREE.Vector3().subVectors(target, this.entity.position).normalize();
+    const style = p ? p.attack : 'single';
+    const plan = shotPlan(style);
+    const damage = style === 'spread' ? Math.round(this.config.damage * 0.6)
+      : style === 'burst' ? Math.round(this.config.damage * 0.7)
+      : this.config.damage;
 
-    // Create projectile
-    const projectile: EnemyProjectile = {
+    const make = (dir: THREE.Vector3): EnemyProjectile => ({
       position: this.entity.position.clone(),
-      velocity: direction.multiplyScalar(this.config.projectileSpeed),
-      damage: this.config.damage,
+      velocity: dir.clone().multiplyScalar(speed),
+      damage,
       color: this.config.projectileColor,
-      lifetime: 5
-    };
+      lifetime: 5,
+    });
 
-    return projectile;
+    if (plan.pellets > 1) {
+      const up = new THREE.Vector3(0, 1, 0);
+      const step = THREE.MathUtils.degToRad(plan.spreadDeg);
+      for (let i = 1; i < plan.pellets; i++) {
+        const k = Math.ceil(i / 2) * (i % 2 ? 1 : -1);
+        this.extraShots.push(make(direction.clone().applyAxisAngle(up, k * step)));
+      }
+    }
+    return make(direction);
   }
 
   isAlive(): boolean {
