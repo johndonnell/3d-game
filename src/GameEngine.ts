@@ -258,10 +258,21 @@ export class GameEngine {
     // Every FX batch (sprites, streaks, decals, toon puffs / debris / rings) and the
     // pooled rocket meshes draw once here, so the first rocket compiles nothing
     this.projectileSystem.fx.prewarm();
+    // Shadow-pass variant for meshes without UVs (pickups / debris spawned
+    // later): one throwaway caster so its depth shader is ready too
+    const noUv = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+    noUv.deleteAttribute('uv');
+    const warmCaster = new THREE.Mesh(noUv, new THREE.MeshToonMaterial());
+    warmCaster.castShadow = true;
+    warmCaster.position.copy(rs.camera.position);
+    rs.scene.add(warmCaster);
     this.render();
     if (this.weaponModel) {
       this.weaponModel.prewarm(['pistol', 'machinegun', 'laser-gun', ROCKET_LAUNCHER_ID], () => this.render());
     }
+    rs.scene.remove(warmCaster);
+    noUv.dispose();
+    (warmCaster.material as THREE.Material).dispose();
     for (const o of hidden) o.visible = false;
     for (const o of culled) o.frustumCulled = true;
     this.render();
