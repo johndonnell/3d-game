@@ -109,11 +109,57 @@ describe('GruntRig', () => {
       const model = createGruntModel();
       const headPivot = (model as any).headPivot as THREE.Object3D;
       
-      const eye0 = headPivot.getObjectByName('eye0') as THREE.Mesh;
-      expect(eye0).toBeDefined();
-      
-      const material = eye0.material as THREE.MeshStandardMaterial;
+      expect(headPivot).toBeDefined();
+      // Eyes and mouth are baked into one skinned glow mesh
+      const glow = model.getObjectByName('gruntGlow') as THREE.SkinnedMesh;
+      expect(glow).toBeDefined();
+      expect(glow.isSkinnedMesh).toBe(true);
+
+      const material = glow.material as THREE.MeshStandardMaterial;
       expect(material.emissiveIntensity).toBeGreaterThanOrEqual(1);
+    });
+
+    it('draws the whole bug with a handful of skinned meshes', () => {
+      const model = createGruntModel(1);
+      const meshes: THREE.Mesh[] = [];
+      model.traverse(o => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
+      expect(meshes.length).toBeLessThanOrEqual(4);
+      expect(meshes.every(m => (m as THREE.SkinnedMesh).isSkinnedMesh)).toBe(true);
+      const shell = model.getObjectByName('gruntShell') as THREE.SkinnedMesh;
+      // body, head, 4 animated head parts, 18 leg joints
+      expect(shell.skeleton.bones.length).toBe(24);
+      // Rigid skinning: every vertex follows exactly one joint
+      const w = shell.geometry.getAttribute('skinWeight');
+      for (let i = 0; i < w.count; i += 50) expect(w.getX(i)).toBe(1);
+    });
+
+    it('skinned parts follow their joints when animated', () => {
+      const model = createGruntModel(2);
+      const shell = model.getObjectByName('gruntShell') as THREE.SkinnedMesh;
+      model.updateMatrixWorld(true);
+      shell.skeleton.update();
+      const before = new THREE.Vector3();
+      // find a vertex driven by the left mandible joint
+      const mand = model.getObjectByName('mandibleLeft')!;
+      const bi = shell.skeleton.bones.indexOf(mand as THREE.Bone);
+      const si = shell.geometry.getAttribute('skinIndex');
+      // the mandible vertex farthest from its pivot moves the most
+      const pivot = new THREE.Vector3().setFromMatrixPosition(mand.matrixWorld);
+      const tmp = new THREE.Vector3();
+      let vi = -1, best = -1;
+      for (let i = 0; i < si.count; i++) {
+        if (si.getX(i) !== bi) continue;
+        const d = shell.getVertexPosition(i, tmp).distanceTo(pivot);
+        if (d > best) { best = d; vi = i; }
+      }
+      expect(vi).toBeGreaterThanOrEqual(0);
+      shell.getVertexPosition(vi, before);
+      mand.rotation.y += 0.8;
+      model.updateMatrixWorld(true);
+      shell.skeleton.update();
+      const after = new THREE.Vector3();
+      shell.getVertexPosition(vi, after);
+      expect(after.distanceTo(before)).toBeGreaterThan(0.005);
     });
   });
 

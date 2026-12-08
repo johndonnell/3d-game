@@ -104,7 +104,7 @@ export const SEPARATION_RADIUS = 2.6;
  * Push-away vector from neighbours inside SEPARATION_RADIUS.
  * Stronger the closer they are; bugs sitting exactly on top get a fixed nudge.
  */
-export function separation(self: Vec2, others: readonly Vec2[], tieBreak = 0): Vec2 {
+export function separation(self: Vec2, others: readonly Vec2[], tieBreak = 0, out: Vec2 = { x: 0, z: 0 }): Vec2 {
   let x = 0, z = 0;
   const r2 = SEPARATION_RADIUS * SEPARATION_RADIUS;
   for (const o of others) {
@@ -123,16 +123,17 @@ export function separation(self: Vec2, others: readonly Vec2[], tieBreak = 0): V
     x += (dx / d) * w * 2;
     z += (dz / d) * w * 2;
   }
-  return { x, z };
+  out.x = x; out.z = z;
+  return out;
 }
 
 /**
  * Desired move direction (not normalised; length ~ urgency, capped at 1.5).
  * toPlayer is player - self on the ground plane.
  */
-export function steer(p: Personality, t: number, toPlayer: Vec2, sep: Vec2): Vec2 {
-  const dist = Math.hypot(toPlayer.x, toPlayer.z);
-  if (dist < 1e-4) return { x: sep.x, z: sep.z };
+export function steer(p: Personality, t: number, toPlayer: Vec2, sep: Vec2, out: Vec2 = { x: 0, z: 0 }): Vec2 {
+  const dist = Math.sqrt(toPlayer.x * toPlayer.x + toPlayer.z * toPlayer.z);
+  if (dist < 1e-4) { out.x = sep.x; out.z = sep.z; return out; }
   const fx = toPlayer.x / dist;
   const fz = toPlayer.z / dist;
   // Tangent (circle around the player)
@@ -150,9 +151,10 @@ export function steer(p: Personality, t: number, toPlayer: Vec2, sep: Vec2): Vec
 
   let x = fx * radial + tx * (orbit + weave) + sep.x * 1.6;
   let z = fz * radial + tz * (orbit + weave) + sep.z * 1.6;
-  const len = Math.hypot(x, z);
+  const len = Math.sqrt(x * x + z * z);
   if (len > 1.5) { x *= 1.5 / len; z *= 1.5 / len; }
-  return { x, z };
+  out.x = x; out.z = z;
+  return out;
 }
 
 /** Cooldown for the next shot: style cost x personality x +/-25% jitter. */

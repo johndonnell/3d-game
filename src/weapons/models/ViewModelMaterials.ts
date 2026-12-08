@@ -79,9 +79,23 @@ export function createVMMaterial(o: VMMaterialOptions): THREE.MeshToonMaterial {
 // ---- Ink outline (inverted hull) ----
 
 let outlineMaterial: THREE.MeshBasicMaterial | null = null;
+let skinnedOutlineMaterial: THREE.MeshBasicMaterial | null = null;
 const OUTLINE_WIDTH = 0.0011; // metres in camera space: ~2px at arm's length
 
-export function getOutlineMaterial(): THREE.MeshBasicMaterial {
+/**
+ * Ink hull material. Skinned meshes (hands) get their own copy: one material
+ * shared by skinned and rigid meshes makes three.js re-pick the shader on every
+ * switch between them, twice a frame.
+ */
+export function getOutlineMaterial(skinned = false): THREE.MeshBasicMaterial {
+  if (skinned) {
+    if (!skinnedOutlineMaterial) {
+      skinnedOutlineMaterial = getOutlineMaterial().clone();
+      skinnedOutlineMaterial.onBeforeCompile = getOutlineMaterial().onBeforeCompile;
+      skinnedOutlineMaterial.customProgramCacheKey = getOutlineMaterial().customProgramCacheKey;
+    }
+    return skinnedOutlineMaterial;
+  }
   if (outlineMaterial) return outlineMaterial;
   const m = new THREE.MeshBasicMaterial({ color: OUTLINE_COLOR, side: THREE.BackSide });
   m.onBeforeCompile = (shader) => {

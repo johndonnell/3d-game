@@ -5,12 +5,14 @@
 import { EnemyConfig } from '../EnemyConfig';
 
 export const HEAVY_CONFIG: EnemyConfig = {
-  health: 10,
-  damage: 20,
-  moveSpeed: 1,
-  attackRange: 25,
-  attackCooldown: 3,
-  projectileSpeed: 8,
-  projectileColor: 0xff00ff, // Purple
-  movementPattern: 'stationary'
+  // Lizard gunman: pistol, uses cover and peeks to shoot
+  health: 30,
+  damage: 10,
+  moveSpeed: 3.8,
+  attackRange: 30,
+  attackCooldown: 0.6,
+  projectileSpeed: 34,
+  projectileColor: 0xff6a2a, // hot orange pistol bolts
+  movementPattern: 'cover',
+  gun: { shotGap: 0.55, burst: 1, burstGap: 0.55, spreadDeg: 2.0, damage: 10, projectileSpeed: 34, color: 0xff6a2a, fireOnMove: false },
 };

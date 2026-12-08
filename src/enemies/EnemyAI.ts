@@ -13,6 +13,7 @@ import { SurfaceAdhesion } from '../wallcrawling/SurfaceAdhesion';
 import { TransitionController } from '../wallcrawling/TransitionController';
 import { HeadController } from '../wallcrawling/HeadController';
 import { PathfindingSystem } from '../wallcrawling/PathfindingSystem';
+import { CoverBrain } from './CoverBrain';
 import {
   Personality, rollPersonality, separation, steer, nextCooldown, shotPlan, Vec2,
 } from './GruntTactics';
@@ -26,10 +27,20 @@ export interface EnemyProjectile {
   mesh?: THREE.Mesh;
 }
 
+// Scratch objects shared by every bug's per-frame update
+const _toPlayer: Vec2 = { x: 0, z: 0 };
+const _self: Vec2 = { x: 0, z: 0 };
+const _sep: Vec2 = { x: 0, z: 0 };
+const _want: Vec2 = { x: 0, z: 0 };
+const _desired = new THREE.Vector3();
+const _test = new THREE.Vector3();
+
 export class EnemyAI {
   entity: Entity;
   config: EnemyConfig;
   enemyType: EnemyType;
+  /** Cover-and-peek tactics (gun enemies only) */
+  brain: CoverBrain | null = null;
   /** Movement + attack personality (chase enemies only) */
   personality: Personality | null = null;
   /** Shared list of all live AIs, set by the engine, used to keep bugs apart */
@@ -75,6 +86,9 @@ export class EnemyAI {
     if (config.movementPattern === 'chase') {
       this.personality = rollPersonality(config.attackRange);
     }
+    if (config.movementPattern === 'cover' && config.gun) {
+      this.brain = new CoverBrain(entity.position, config.gun, config.moveSpeed, config.attackRange, this);
+    }
     // Stagger the first shot so a room of bugs never volleys in sync
     this.nextAttackAt = Math.random() * config.attackCooldown * 1.5;
     this.movementTimer = Math.random() * 10;
@@ -115,10 +129,11 @@ export class EnemyAI {
   }
 
   update(deltaTime: number, playerPosition: THREE.Vector3): EnemyProjectile | null {
+    if (this.brain) return this.updateBrain(deltaTime, playerPosition);
     this.clock += deltaTime;
     // Track player velocity (for bugs that lead their shots)
     if (this.lastPlayerPos && deltaTime > 0) {
-      const v = playerPosition.clone().sub(this.lastPlayerPos).divideScalar(deltaTime);
+      const v = _desired.subVectors(playerPosition, this.lastPlayerPos).divideScalar(deltaTime);
       if (v.lengthSq() < 900) this.playerVel.lerp(v, Math.min(1, deltaTime * 8)); // ignore teleports
     }
     (this.lastPlayerPos ??= new THREE.Vector3()).copy(playerPosition);
@@ -143,6 +158,20 @@ export class EnemyAI {
     }
 
     return null;
+  }
+
+  private updateBrain(deltaTime: number, playerPosition: THREE.Vector3): EnemyProjectile | null {
+    const health = this.entity.getComponent<HealthComponent>('HealthComponent');
+    const chest = this.aimTarget ?? playerPosition;
+    const shot = this.brain!.update(deltaTime, this.scene, playerPosition, chest, health ? health.health : 0, this.neighbors ?? []);
+    if (!shot) return null;
+    return {
+      position: shot.origin,
+      velocity: shot.direction.multiplyScalar(shot.speed),
+      damage: shot.damage,
+      color: shot.color,
+      lifetime: 4,
+    };
   }
 
   /** Extra pellets from a spread shot this frame (engine adds these too). */
@@ -314,23 +343,32 @@ export class EnemyAI {
 
   /** Personality-driven swarm movement: hold range, orbit, weave, keep apart, unstick. */
   private updateTactics(deltaTime: number, playerPosition: THREE.Vector3): void {
+    // Runs for every bug every frame, so it reuses scratch objects (no garbage)
     const p = this.personality!;
     const pos = this.entity.position;
-    const toPlayer = { x: playerPosition.x - pos.x, z: playerPosition.z - pos.z };
+    const toPlayer = _toPlayer;
+    toPlayer.x = playerPosition.x - pos.x;
+    toPlayer.z = playerPosition.z - pos.z;
 
     // Neighbours within reach (cheap: 65 bugs max)
     const others = EnemyAI.sepScratch;
-    others.length = 0;
+    let count = 0;
     if (this.neighbors) {
       for (const n of this.neighbors) {
         if (n === this) continue;
         const np = n.entity.position;
-        if (Math.abs(np.x - pos.x) < 3 && Math.abs(np.z - pos.z) < 3) others.push({ x: np.x, z: np.z });
+        if (Math.abs(np.x - pos.x) < 3 && Math.abs(np.z - pos.z) < 3) {
+          const slot = others[count] ?? (others[count] = { x: 0, z: 0 });
+          slot.x = np.x; slot.z = np.z;
+          count++;
+        }
       }
     }
-    const sep = separation({ x: pos.x, z: pos.z }, others, this.tieBreak);
-    const want = steer(p, this.clock, toPlayer, sep);
-    const desired = new THREE.Vector3(want.x, 0, want.z);
+    others.length = count;
+    _self.x = pos.x; _self.z = pos.z;
+    const sep = separation(_self, others, this.tieBreak, _sep);
+    const want = steer(p, this.clock, toPlayer, sep, _want);
+    const desired = _desired.set(want.x, 0, want.z);
 
     // Stuck on a wall or another bug: take a sideways detour for a moment
     if (this.detourTime > 0) {
@@ -343,22 +381,24 @@ export class EnemyAI {
     desired.multiplyScalar(speed);
     this.moveVel.lerp(desired, Math.min(1, deltaTime * 6));
 
-    const step = this.moveVel.clone().multiplyScalar(deltaTime);
-    const before = pos.clone();
+    const stepX = this.moveVel.x * deltaTime;
+    const stepZ = this.moveVel.z * deltaTime;
+    const beforeX = pos.x, beforeZ = pos.z;
     const enemyRadius = 0.5;
 
-    const testX = pos.clone();
-    testX.x += step.x;
-    if (!this.isPositionBlocked(testX, enemyRadius)) pos.x = testX.x;
+    _test.copy(pos);
+    _test.x += stepX;
+    if (!this.isPositionBlocked(_test, enemyRadius)) pos.x = _test.x;
     else this.moveVel.x *= -0.3;
 
-    const testZ = pos.clone();
-    testZ.z += step.z;
-    if (!this.isPositionBlocked(testZ, enemyRadius)) pos.z = testZ.z;
+    _test.copy(pos);
+    _test.z += stepZ;
+    if (!this.isPositionBlocked(_test, enemyRadius)) pos.z = _test.z;
     else this.moveVel.z *= -0.3;
 
-    const expected = step.length();
-    const moved = Math.hypot(pos.x - before.x, pos.z - before.z);
+    const expected = Math.sqrt(stepX * stepX + stepZ * stepZ);
+    const mx = pos.x - beforeX, mz = pos.z - beforeZ;
+    const moved = Math.sqrt(mx * mx + mz * mz);
     if (expected > speed * deltaTime * 0.3 && moved < expected * 0.3) {
       this.stuckTime += deltaTime;
     } else {
@@ -366,8 +406,8 @@ export class EnemyAI {
     }
     if (this.stuckTime > 0.5 && this.detourTime <= 0) {
       const side = Math.random() < 0.5 ? -1 : 1;
-      const base = desired.lengthSq() > 1e-6 ? desired.clone().normalize() : new THREE.Vector3(1, 0, 0);
-      this.detour.set(-base.z * side, 0, base.x * side).addScaledVector(base, -0.3).normalize();
+      if (desired.lengthSq() > 1e-6) desired.normalize(); else desired.set(1, 0, 0);
+      this.detour.set(-desired.z * side, 0, desired.x * side).addScaledVector(desired, -0.3).normalize();
       this.detourTime = 0.6 + Math.random() * 0.6;
       this.stuckTime = 0;
       p.orbitDir *= -1;

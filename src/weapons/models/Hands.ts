@@ -403,7 +403,7 @@ export class HandRig {
     this.root.updateMatrixWorld(true);
     const skeleton = new THREE.Skeleton(bones);
     this.mesh.bind(skeleton);
-    const outline = new THREE.SkinnedMesh(geo, getOutlineMaterial());
+    const outline = new THREE.SkinnedMesh(geo, getOutlineMaterial(true));
     outline.renderOrder = -1;
     outline.frustumCulled = false;
     outline.userData.isOutline = true;

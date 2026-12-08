@@ -159,6 +159,11 @@ export class PathfindingSystem {
     });
   }
 
+  /** Drop queued requests (their grunts are gone, e.g. on a new run). The surface graph is kept. */
+  clearQueue(): void {
+    this.pathQueue.length = 0;
+  }
+
   /**
    * Processes queued path requests
    * @param playerPosition - Current player position
