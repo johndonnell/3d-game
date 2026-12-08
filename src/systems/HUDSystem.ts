@@ -118,6 +118,17 @@ export class HUDSystem {
     );
   }
 
+  /** Enemies the player has killed this run (from the combat tracker). */
+  getKills(): number {
+    return this.combat.kills;
+  }
+
+  /** New run: kill counter and hit tracking start from zero. */
+  reset(): void {
+    this.combat = new CombatTracker();
+    this.lastFireTime = 0;
+  }
+
   dispose(): void {
     this.healthDisplay.dispose();
     this.weaponDisplay.dispose();

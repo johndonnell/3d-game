@@ -184,6 +184,11 @@ export class WeaponModel {
     return this.reloadTimer.start(duration);
   }
 
+  /** Stop a running reload animation (the gun is being reset for a new run). */
+  cancelReload(): void {
+    this.reloadTimer.cancel();
+  }
+
   isReloading(): boolean {
     return this.reloadTimer.active;
   }

@@ -524,6 +524,19 @@ export class ProjectileSystem {
     this.enemyProjectiles.splice(index, 1);
   }
 
+  /** Remove every shot in flight and every live effect (new run). */
+  clear(): void {
+    for (const p of this.playerProjectiles) {
+      if (p.entity) this.entityManager.destroyEntity(p.entity.id);
+    }
+    this.playerProjectiles.length = 0;
+    this.enemyProjectiles.length = 0;
+    this.fx.reset();
+    // The batches keep last frame's instances until the next frame: redraw them empty
+    this.fx.begin(0);
+    this.fx.finish(0);
+  }
+
   createMuzzleFlash(position: THREE.Vector3, mode: 'primary' | 'secondary', weaponId?: string): void {
     const style =
       weaponId === 'laser-gun' ? (mode === 'secondary' ? 'laserCharged' : 'laser')

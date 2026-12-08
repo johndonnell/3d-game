@@ -5,6 +5,7 @@
 import { GameEngine } from './GameEngine';
 import { createLevel1 } from './levels/SampleLevels';
 import { EntityType } from './types';
+import { GameOverScreen } from './ui/GameOverScreen';
 
 console.log('FPS Game - Starting...');
 
@@ -66,7 +67,29 @@ window.addEventListener('DOMContentLoaded', async () => {
 
   console.log('Game initialized. Click to start and lock pointer...');
   
-  // Start game on canvas click (title screen lets clicks through)
+  // Game over: the engine freezes the world on death; the screen offers retry or main menu
+  const requestLock = (): void => {
+    // RETRY is a user gesture, so the browser allows locking the mouse again
+    try { void (canvas.requestPointerLock() as unknown as Promise<void> | undefined)?.catch?.(() => {}); } catch { /* not allowed: click the game to lock */ }
+  };
+  const gameOver = new GameOverScreen({
+    onRetry: () => {
+      game.restartRun();
+      requestLock();
+    },
+    onMenu: () => {
+      game.returnToMenu();
+      document.body.classList.add('menu');
+      if (titleScreen) {
+        titleScreen.classList.remove('gone');
+        void titleScreen.offsetWidth; // let the fade-in start from the hidden state
+        titleScreen.classList.remove('hidden');
+      }
+    },
+  });
+  game.onGameOver = (stats) => gameOver.show(stats);
+
+  // Start game on canvas click (title screen lets clicks through). Runs again after MAIN MENU.
   canvas.addEventListener('click', () => {
     if (game.getGameState() === 'MENU') {
       game.start();
@@ -77,5 +100,5 @@ window.addEventListener('DOMContentLoaded', async () => {
       }
       console.log('Game started!');
     }
-  }, { once: true });
+  });
 });
