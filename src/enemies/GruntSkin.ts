@@ -29,15 +29,17 @@ interface Part {
   outline: number;
 }
 
-let solidMaterial: THREE.MeshStandardMaterial | null = null;
+const solidMaterials = new Map<THREE.Texture | null, THREE.MeshStandardMaterial>();
 let outlineMaterial: THREE.MeshBasicMaterial | null = null;
 
 function getSolidMaterial(map: THREE.Texture | null): THREE.MeshStandardMaterial {
-  if (!solidMaterial) {
-    solidMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map, roughness: 0.7, metalness: 0.3 });
-    solidMaterial.name = 'gruntShell';
+  let m = solidMaterials.get(map);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map, roughness: 0.7, metalness: 0.3 });
+    m.name = 'rigidShell';
+    solidMaterials.set(map, m);
   }
-  return solidMaterial;
+  return m;
 }
 
 /** One shared ink material for every grunt (hull push is baked into the geometry). */
@@ -142,6 +144,22 @@ function makeSkinned(geo: THREE.BufferGeometry, mat: THREE.Material, skeleton: T
  * the toon pass (it adds its own skinned outline instead of per-part hulls).
  */
 export function skinGrunt(group: THREE.Group, texture: THREE.Texture | null): void {
+  skinRigid(group, texture, ANIMATED_PARTS, 'grunt');
+}
+
+/**
+ * Generic version for any rigid-part creature (lizard, naga, ...).
+ * - Every Mesh under `group` is baked into one skinned mesh per look
+ *   (solid / glow / dim glow) plus one skinned ink outline.
+ * - A part follows its parent Object3D (the joint). A part whose name is in
+ *   `animatedNames` gets its own joint with the same name, so animation code
+ *   can keep rotating it by name.
+ * - Solid parts keep their colour as vertex colour; all solid parts share one
+ *   material, so use colour (not separate textures) to vary them.
+ * - Resulting meshes are named `${prefix}Shell`, `${prefix}Outline`,
+ *   `${prefix}Glow`, `${prefix}GlowDim`.
+ */
+export function skinRigid(group: THREE.Group, texture: THREE.Texture | null, animatedNames: ReadonlySet<string>, prefix: string): void {
   // Bake relative to the group, ignoring where it sits in the world
   const savedMatrix = group.matrix.clone();
   const savedAuto = group.matrixAutoUpdate;
@@ -166,7 +184,7 @@ export function skinGrunt(group: THREE.Group, texture: THREE.Texture | null): vo
   for (const mesh of meshes) {
     const mat = mesh.material as THREE.MeshStandardMaterial;
     let bone: THREE.Object3D = mesh.parent!;
-    if (ANIMATED_PARTS.has(mesh.name)) {
+    if (animatedNames.has(mesh.name)) {
       // Keep a joint with the same name and transform for the animation code
       const joint = new THREE.Object3D();
       joint.name = mesh.name;
@@ -194,12 +212,12 @@ export function skinGrunt(group: THREE.Group, texture: THREE.Texture | null): vo
 
   const skeleton = new THREE.Skeleton(bones as THREE.Bone[]);
 
-  const shell = makeSkinned(buildGeometry(buckets.solid, false, true), getSolidMaterial(texture), skeleton, 'gruntShell', bindMatrix);
+  const shell = makeSkinned(buildGeometry(buckets.solid, false, true), getSolidMaterial(texture), skeleton, `${prefix}Shell`, bindMatrix);
   group.add(shell);
 
   // Ink hull for the solid parts and the dim glow spots (as before)
   const inkParts = buckets.solid.concat(buckets.glowDim);
-  const ink = makeSkinned(buildGeometry(inkParts, true, false), getGruntOutlineMaterial(), skeleton, 'gruntOutline', bindMatrix);
+  const ink = makeSkinned(buildGeometry(inkParts, true, false), getGruntOutlineMaterial(), skeleton, `${prefix}Outline`, bindMatrix);
   ink.userData.isOutline = true;
   ink.castShadow = false;
   ink.receiveShadow = false;
@@ -208,7 +226,7 @@ export function skinGrunt(group: THREE.Group, texture: THREE.Texture | null): vo
 
   for (const b of ['glow', 'glowDim'] as const) {
     if (!buckets[b].length) continue;
-    const m = makeSkinned(buildGeometry(buckets[b], false, false), glowMats[b]!, skeleton, b === 'glow' ? 'gruntGlow' : 'gruntGlowDim', bindMatrix);
+    const m = makeSkinned(buildGeometry(buckets[b], false, false), glowMats[b]!, skeleton, b === 'glow' ? `${prefix}Glow` : `${prefix}GlowDim`, bindMatrix);
     m.userData.noOutline = true;
     m.userData.noShadow = true; // tiny parts: no shadow draw
     group.add(m);
