@@ -43,7 +43,7 @@ const enemyMeshes = (g: GameEngine) => {
   return n;
 };
 
-// Each test builds a full engine with 65 enemies (~1.5 s locally, slower on CI runners)
+// Each test builds a full engine with 100 enemies (~1.5 s locally, slower on CI runners)
 describe('GameEngine game over and retry', { timeout: 30000 }, () => {
   let game: GameEngine;
   let initialEnemies: number;
