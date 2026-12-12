@@ -69,8 +69,15 @@ describe('LevelPhysics', () => {
 describe('createLevel1', () => {
   const level = createLevel1();
 
-  it('has 65 enemies and adds ladders and a lift', () => {
-    expect(level.enemies.length).toBe(65);
+  it('has 100 enemies (28 bugs, 32 lizards, 40 nagas) and adds ladders and a lift', () => {
+    expect(level.enemies.length).toBe(100);
+    const count = (t: string) => level.enemies.filter((e) => e.type === t).length;
+    expect(count('GRUNT')).toBe(28);
+    expect(count('HEAVY')).toBe(32);
+    expect(count('SOLDIER')).toBe(40);
+    // every enemy got its own free spot (none stacked on the fallback point)
+    const keys = new Set(level.enemies.map((e) => `${e.position.x.toFixed(2)},${e.position.z.toFixed(2)}`));
+    expect(keys.size).toBe(100);
     expect(level.ladders.length).toBeGreaterThanOrEqual(2);
     expect(level.lifts.length).toBeGreaterThanOrEqual(1);
   });

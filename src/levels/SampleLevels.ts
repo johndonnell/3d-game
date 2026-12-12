@@ -65,7 +65,7 @@ function rectAround(x: number, z: number, w: number, d: number): Rect {
 export function createLevel1(): Level {
   const level = new Level('level1', 'Facility Complex', {
     type: 'eliminate_all',
-    target: 65,
+    target: 100,
     current: 0,
   });
   const art = new LevelArt(CORRIDOR_HEIGHT);
@@ -472,17 +472,19 @@ export function createLevel1(): Level {
   const enemy = (type: EnemyType, pos: THREE.Vector3) =>
     level.enemies.push({ type, position: pos, rotation: new THREE.Euler(0, 0, 0), patrolPoints: [] });
 
-  // 65 enemies in total (half the original 130)
+  // 100 enemies in total: 28 bugs, 32 lizard gunmen, 40 naga gunners
   const plan: Record<string, { heavy: number; soldier: number; grunt: number }> = {
-    hub: { heavy: 0, soldier: 1, grunt: 1 },
-    n: { heavy: 0, soldier: 1, grunt: 7 },
-    ne: { heavy: 1, soldier: 0, grunt: 7 },
-    nw: { heavy: 1, soldier: 0, grunt: 6 },
-    e: { heavy: 1, soldier: 0, grunt: 7 },
-    w: { heavy: 1, soldier: 0, grunt: 7 },
-    s: { heavy: 0, soldier: 1, grunt: 7 },
-    se: { heavy: 0, soldier: 1, grunt: 7 },
-    sw: { heavy: 0, soldier: 1, grunt: 7 },
+    // heavy = lizard gunmen (4 -> 32), soldier = naga gunners (5 -> 40), grunt = bugs (56 -> 28)
+    // The hub (player spawn) keeps one bug and no gunners, so the start is not a firing squad
+    hub: { heavy: 0, soldier: 0, grunt: 1 },
+    n: { heavy: 4, soldier: 5, grunt: 4 },
+    ne: { heavy: 4, soldier: 5, grunt: 4 },
+    nw: { heavy: 4, soldier: 5, grunt: 3 },
+    e: { heavy: 4, soldier: 5, grunt: 4 },
+    w: { heavy: 4, soldier: 5, grunt: 3 },
+    s: { heavy: 4, soldier: 5, grunt: 3 },
+    se: { heavy: 4, soldier: 5, grunt: 3 },
+    sw: { heavy: 4, soldier: 5, grunt: 3 },
   };
   for (const r of rooms) {
     const p = plan[r.id];
